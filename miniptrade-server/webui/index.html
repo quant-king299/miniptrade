@@ -1,0 +1,2385 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniPTrade 本地回测客户端</title>
+<script src="/vendor/echarts/echarts.min.js"></script>
+<script src="/vendor/monaco/loader.js"></script>
+<script>
+  if (typeof require === 'function') require.config({ paths: { vs: '/vendor/monaco' } });
+</script>
+<style>
+  #resultContext { color:var(--text-dim); margin:8px 0; overflow-wrap:anywhere; }
+  .result-more { margin:8px 0; }
+  .result-more > summary { cursor:pointer; color:var(--accent); padding:6px 0; }
+  .rh-title, .tab { white-space: nowrap; }
+  .tabs { flex-wrap: wrap; min-width: 0; }
+  .right-col .rh-head { flex-wrap: wrap; height: auto; }
+  .right-col .rh-sub { min-width: 0; overflow-wrap: anywhere; }
+  #localSettings {
+    position: fixed; inset: 0; margin: auto; width: min(820px, 94vw);
+    max-height: 90vh; overflow: auto; padding: 28px;
+    border: 1px solid var(--border-light); border-radius: 18px;
+    background: var(--bg-panel); color: var(--text);
+    box-shadow: 0 24px 88px #0007; font: 14px/1.55 system-ui, sans-serif;
+  }
+  #localSettings::backdrop { background: #070c15aa; backdrop-filter: blur(5px); }
+  #localSettings h2 { margin: 0; color: var(--brand-name); font-size: 25px; }
+  #localSettings .settings-intro { color: var(--text-dim); margin: 6px 0 23px; }
+  #localSettings .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  #localSettings fieldset {
+    min-width: 0; margin: 0; padding: 17px; border: 1px solid var(--border-light);
+    border-radius: 12px; background: var(--bg-panel2);
+  }
+  #localSettings legend { padding: 0 7px; color: var(--brand-name); font-weight: 700; }
+  #localSettings label { display: block; font-size: 12px; font-weight: 650; margin: 9px 0 4px; }
+  #localSettings .provider-picker { position: relative; }
+  #localSettings .provider-button {
+    width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
+    background: var(--bg-input); padding: 8px 10px;
+  }
+  .provider-avatar {
+    display: grid; place-items: center; flex: 0 0 30px; height: 30px;
+    border-radius: 9px; background: var(--provider-color, #64748b);
+    color: white; font-size: 11px; font-weight: 800;
+  }
+  .provider-caption { flex: 1; display: grid; }
+  .provider-caption small { color: var(--text-dim); font-size: 11px; }
+  #localSettings .provider-options {
+    position: absolute; z-index: 2; inset: calc(100% + 5px) 0 auto;
+    padding: 5px; max-height: 235px; overflow: auto;
+    background: var(--bg-panel); border: 1px solid var(--border-light);
+    border-radius: 10px; box-shadow: 0 12px 30px #0006;
+  }
+  #localSettings .provider-options button { border-color: transparent; }
+  #localSettings input, #localSettings select {
+    box-sizing: border-box; width: 100%; min-width: 0; height: 38px; padding: 0 10px;
+    border: 1px solid var(--border-light); border-radius: 8px;
+    background: var(--bg-input); color: var(--text); font: inherit;
+  }
+  #localSettings input:focus, #localSettings select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #localSettings button, .settings-trigger {
+    cursor: pointer; padding: 7px 12px; border: 1px solid var(--border-light);
+    border-radius: 8px; color: var(--text); background: var(--bg-panel2); font: inherit;
+  }
+  #localSettings button:hover, .settings-trigger:hover { background: var(--hover2); }
+  #localSettings button:disabled { opacity: .55; cursor: wait; }
+  #localSettings .settings-primary { background: var(--accent-hover); color: white; border-color: transparent; }
+  #localSettings .settings-primary:hover { background: var(--accent); }
+  #localSettings .settings-row { display: flex; align-items: center; gap: 8px; }
+  #localSettings .settings-row button { flex-shrink: 0; }
+  #localSettings .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  #localSettings .settings-hint { color: var(--text-dim); font-size: 12px; }
+  #localSettings .settings-footer {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border);
+  }
+  #settingsResult { margin: 0; overflow-wrap: anywhere; }
+  @media (max-width: 650px) {
+    #localSettings { padding: 18px; }
+    #localSettings .settings-grid { grid-template-columns: 1fr; }
+  }
+  /* ============ PTrade 原生风格深色主题 ============ */
+  :root {
+    --bg: #0a0e14;            /* 主背景 近黑 */
+    --bg-panel: #10161f;      /* 面板 深青黑 */
+    --bg-panel2: #141c28;     /* 面板2 深蓝黑 */
+    --bg-input: #0c1119;      /* 输入框 */
+    --border: #1e2a3a;        /* 边框 深青 */
+    --border-light: #2a3a52;  /* 边框亮 */
+    --titlebar: #0d1520;      /* 标题栏 深蓝黑 */
+    --text: #c8d3e0;          /* 主文字 */
+    --text-dim: #7a8aa0;      /* 次文字 */
+    --text-faint: #5a6a80;    /* 弱文字 */
+    --accent: #3b82c4;        /* 强调 蓝 */
+    --accent-hover: #2f6ea8;  /* 强调 hover */
+    --gold: #d4af37;          /* 金色 品牌 */
+    --up: #e05a5a;            /* 涨 红 */
+    --down: #3fb68b;          /* 跌 绿 */
+    --tab-active: #1a2636;
+    /* 衍生色 (随主题) */
+    --hover: #16202e;          /* 列表 hover */
+    --hover2: #1c2940;         /* 按钮 hover */
+    --hover3: #1a2636;         /* 导航 hover */
+    --titlebar-g1: #131c2a;    /* 标题栏渐变1 */
+    --titlebar-g2: #0d1520;    /* 标题栏渐变2 */
+    --logo-g2: #1a3a5c;        /* logo 渐变2 */
+    --btnrun-g1: #4a90c9;      /* 运行按钮渐变1 */
+    --nav-g1: rgba(59,130,196,.2);  /* 导航激活渐变1 */
+    --nav-g2: rgba(59,130,196,.05); /* 导航激活渐变2 */
+    --code-bg: #0d1117;        /* 代码/输出区背景 */
+    --code-text: #c9d1d9;      /* 代码/输出区文字 */
+    --err-bg: rgba(224,90,90,.08);  /* 错误背景 */
+    --err-border: rgba(224,90,90,.3);/* 错误边框 */
+    --brand-name: #e8eef5;     /* 品牌名 */
+  }
+  /* ===== 主题皮肤 (依瓦AI风格多皮肤切换) ===== */
+  /* 亮色 */
+  html[data-theme="light"] {
+    --bg: #f5f7fa; --bg-panel: #ffffff; --bg-panel2: #eef2f7;
+    --bg-input: #ffffff; --border: #dce3ec; --border-light: #c8d2e0;
+    --titlebar: #f0f4f9;
+    --text: #1f2733; --text-dim: #5a6a80; --text-faint: #8a97a8;
+    --accent: #2f6ea8; --accent-hover: #265a8c;
+    --up: #d64545; --down: #1fa36b; --tab-active: #e6eef7;
+    --hover: #f0f4fa; --hover2: #e4ecf5; --hover3: #e8eff7;
+    --titlebar-g1: #eef3f9; --titlebar-g2: #f7fafd;
+    --logo-g2: #3a7bc4; --btnrun-g1: #3a7bc4;
+    --nav-g1: rgba(47,110,168,.15); --nav-g2: rgba(47,110,168,.04);
+    --code-bg: #f6f8fa; --code-text: #24292f;
+    --err-bg: rgba(214,69,69,.1); --err-border: rgba(214,69,69,.35);
+    --brand-name: #1f2733;
+  }
+  /* 暗紫 */
+  html[data-theme="violet"] {
+    --bg: #0d0a16; --bg-panel: #14102a; --bg-panel2: #1a1535;
+    --bg-input: #0f0c1e; --border: #2a2350; --border-light: #3a3165;
+    --titlebar: #120e22;
+    --text: #d3cbe8; --text-dim: #8a7fae; --text-faint: #6a6288;
+    --accent: #8b5cf6; --accent-hover: #7c4de0;
+    --up: #f06595; --down: #34d399; --tab-active: #241b45;
+    --hover: #1e1838; --hover2: #241b45; --hover3: #201a3c;
+    --titlebar-g1: #1a1433; --titlebar-g2: #120e22;
+    --logo-g2: #6d28d9; --btnrun-g1: #7c3aed;
+    --nav-g1: rgba(139,92,246,.22); --nav-g2: rgba(139,92,246,.06);
+    --code-bg: #120e22; --code-text: #d3cbe8;
+    --err-bg: rgba(248,113,133,.1); --err-border: rgba(248,113,133,.35);
+    --brand-name: #e9e4f5;
+  }
+  /* 护眼绿 */
+  html[data-theme="green"] {
+    --bg: #0a1210; --bg-panel: #0f1a16; --bg-panel2: #14221d;
+    --bg-input: #0b1512; --border: #1d2f28; --border-light: #2a4238;
+    --titlebar: #0d1814;
+    --text: #c6e0d2; --text-dim: #7ca08e; --text-faint: #5a7a6a;
+    --accent: #34d399; --accent-hover: #2bb586;
+    --up: #f87171; --down: #34d399; --tab-active: #152a21;
+    --hover: #13241d; --hover2: #162b22; --hover3: #142621;
+    --titlebar-g1: #12221b; --titlebar-g2: #0d1814;
+    --logo-g2: #059669; --btnrun-g1: #10b981;
+    --nav-g1: rgba(52,211,153,.2); --nav-g2: rgba(52,211,153,.05);
+    --code-bg: #0d1814; --code-text: #c6e0d2;
+    --err-bg: rgba(248,113,113,.1); --err-border: rgba(248,113,113,.35);
+    --brand-name: #d6f0e2;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { height:100%; }
+  body {
+    font-family:'Microsoft YaHei','Segoe UI',-apple-system,sans-serif;
+    background:var(--bg); color:var(--text);
+    display:flex; flex-direction:column; height:100vh; overflow:hidden;
+    font-size:13px;
+  }
+  /* ===== 顶部标题栏 (仿 PTrade 标题栏) ===== */
+  .titlebar {
+    display:flex; align-items:center; gap:20px;
+    padding:0 20px; height:48px; flex-shrink:0;
+    background:linear-gradient(180deg,var(--titlebar-g1) 0%,var(--titlebar-g2) 100%);
+    border-bottom:1px solid var(--border);
+    box-shadow:0 1px 0 rgba(0,0,0,.6) inset;
+  }
+  .brand { display:flex; align-items:center; gap:10px; }
+  .brand .logo {
+    width:40px;height:40px;border-radius:8px;flex-shrink:0;object-fit:cover;
+  }
+  .brand .name { font-size:15px; font-weight:700; color:var(--brand-name); letter-spacing:1px; }
+  .brand .sub { font-size:11px; color:var(--text-faint); margin-top:1px; }
+  .titlebar-right { margin-left:auto; display:flex; align-items:center; gap:14px; }
+  .theme-sel {
+    background:var(--bg-input); border:1px solid var(--border-light);
+    color:var(--text); border-radius:3px; padding:3px 6px; font-size:12px; outline:none; cursor:pointer;
+  }
+  .theme-sel:hover { border-color:var(--accent); }
+  .conn { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-dim); }
+  .conn .dot { width:8px;height:8px;border-radius:50%; }
+  .conn .dot.ok { background:var(--down); box-shadow:0 0 6px var(--down); }
+  .conn .dot.err { background:var(--up); box-shadow:0 0 6px var(--up); }
+  .titlebar .time { font-size:12px; color:var(--text-dim); font-variant-numeric:tabular-nums; }
+  .titlebar { gap:12px; height:auto; min-height:48px; padding:6px 14px; flex-wrap:wrap; }
+  .titlebar .brand, .titlebar .conn, .titlebar .time { white-space:nowrap; }
+  .titlebar .brand, .titlebar .conn .dot { flex-shrink:0; }
+  .titlebar .titlebar-right { min-width:0; flex-wrap:wrap; justify-content:flex-end; gap:8px 12px; }
+  .titlebar .theme-sel { width:auto; max-width:110px; }
+  .titlebar .settings-trigger {
+    display:inline-flex; align-items:center; justify-content:center; gap:7px;
+    flex:none; width:auto; min-height:34px; padding:5px 13px; white-space:nowrap;
+    color:#fff; background:#205ca8; border:1px solid #205ca8;
+    font-size:13px; font-weight:700; line-height:1.25;
+  }
+  .titlebar .settings-trigger:hover { background:#18477f; }
+  .titlebar .settings-trigger:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  @media (max-width: 750px) { .titlebar .time { display:none; } }
+  /* ===== 顶部工具栏 (回测参数横排, 仿 SimTradeDesk) ===== */
+  .toolbar {
+    display:flex; align-items:center; gap:10px;
+    padding:8px 14px; flex-shrink:0;
+    background:var(--bg-panel); border-bottom:1px solid var(--border);
+    flex-wrap:wrap;
+  }
+  .toolbar .tb-field { display:flex; align-items:center; gap:5px; }
+  .toolbar .tb-field label { font-size:11px; color:var(--text-dim); white-space:nowrap; }
+  .toolbar select,.toolbar input {
+    width:auto; padding:4px 8px; font-size:12px; min-width:0;
+    background:var(--bg-input); border:1px solid var(--border-light);
+    border-radius:3px; color:var(--text); outline:none;
+  }
+  .toolbar input[type=date] { width:130px; }
+  .toolbar input[type=number] { width:110px; }
+  .toolbar .btn-run {
+    width:auto; padding:5px 22px; font-size:12px; margin-left:4px;
+    border:none; border-radius:3px; cursor:pointer; font-weight:600;
+    background:linear-gradient(180deg,var(--btnrun-g1) 0%,var(--accent) 100%); color:#fff;
+  }
+  .toolbar .btn-run:disabled { opacity:.4; cursor:not-allowed; }
+  .strict-toggle { cursor:pointer; gap:5px; font-size:11px; color:var(--text-dim); white-space:nowrap; }
+  .strict-toggle input { width:auto; }
+  .strict-toggle:has(input:checked) { color:#e0a55a; font-weight:600; }
+  .toolbar .tb-status { font-size:11px; color:var(--text-dim); margin-left:4px; max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.toolbar .bt-progress { display:inline-block; width:120px; height:8px; margin-left:8px; background:var(--bg); border:1px solid var(--border-light); border-radius:4px; overflow:hidden; vertical-align:middle; }
+.toolbar .bt-progress-bar { display:block; height:100%; background:var(--up); transition:width .4s; }
+.toolbar .tb-status.hidden { display:none; }
+  /* ===== 主工作区 ===== */
+  .workspace {
+    flex:1; display:flex; min-height:0;
+    padding:0; gap:0;
+  }
+  /* 左栏: 策略列表+终端 */
+  .sidebar {
+    width:190px; flex-shrink:0; display:flex; flex-direction:column;
+    min-height:0; border-right:1px solid var(--border); background:var(--bg-panel);
+  }
+  .sidebar .panel-title {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:8px 10px; font-size:12px; font-weight:600;
+    border-bottom:1px solid var(--border); color:var(--text); flex-shrink:0;
+  }
+  .sidebar .panel-title .add-btn {
+    cursor:pointer; color:var(--text-dim); font-size:14px; padding:0 4px;
+  }
+  .sidebar .panel-title .add-btn:hover { color:var(--accent); }
+  .sidebar .strategy-list {
+    flex:1; overflow-y:auto; border:none; border-radius:0; background:transparent;
+    max-height:none;
+  }
+  .sidebar .strategy-item {
+    padding:7px 12px; border-bottom:none; border-left:3px solid transparent;
+  }
+  .sidebar .strategy-item:hover { background:var(--hover); }
+  .sidebar .strategy-item.active {
+    background:var(--tab-active); color:var(--accent);
+    border-left:3px solid var(--accent);
+  }
+  .editor-col .terminal {
+    flex-shrink:0; height:180px; border-top:1px solid var(--border);
+    display:flex; flex-direction:column; background:var(--bg-panel);
+  }
+  .editor-col .terminal .term-head {
+    display:flex; align-items:center; gap:2px; padding:0 12px;
+    border-bottom:1px solid var(--border); flex-shrink:0; height:27px;
+  }
+  .editor-col .terminal .term-tab {
+    padding:5px 12px; font-size:12px; cursor:pointer; color:var(--text-dim);
+    border-bottom:2px solid transparent;
+  }
+
+  .term-menu {
+    position:fixed; z-index:9999; min-width:120px;
+    background:var(--bg-panel); border:1px solid var(--border-light);
+    border-radius:4px; box-shadow:0 4px 16px rgba(0,0,0,.4); padding:4px 0;
+  }
+  .term-menu-item {
+    padding:6px 14px; font-size:12px; cursor:pointer; color:var(--text);
+  }
+  .term-menu-item:hover { background:#1c2940; color:var(--accent); }
+  .editor-col .terminal .term-tab:hover { color:var(--text); }
+  .editor-col .terminal .term-tab.active {
+    color:var(--accent); font-weight:600; border-bottom-color:var(--accent);
+  }
+  .editor-col .terminal .term-body {
+    flex:1; overflow-y:auto; padding:6px 12px;
+    font-family:Consolas,monospace; font-size:12px; line-height:1.5; color:var(--text-dim);
+  }
+  .editor-col .terminal .term-body .log-err { color:#ff6b6b; }
+  .editor-col .terminal .term-body .log-warn { color:#ffb86c; }
+  /* 左侧功能导航栏(仿 PTrade 量化左侧导航) */
+  .navrail {
+    width:76px; flex-shrink:0;
+    background:var(--bg-panel2); border:1px solid var(--border); border-radius:4px;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  .navrail .nav-item {
+    display:flex; flex-direction:column; align-items:center; gap:4px;
+    padding:14px 4px; cursor:pointer; color:var(--text-dim);
+    font-size:10px; border-bottom:1px solid var(--border);
+    transition:background .15s;
+  }
+  .navrail .nav-item .ico { font-size:18px; }
+  .navrail .nav-item:hover { background:var(--hover3); color:var(--text); }
+  .navrail .nav-item.active {
+    background:linear-gradient(180deg,var(--nav-g1),var(--nav-g2));
+    color:var(--accent); border-left:3px solid var(--accent);
+  }
+  .navrail .nav-spacer { flex:1; }
+  .navrail .nav-foot { padding:10px 4px; text-align:center; color:var(--text-faint); font-size:9px; border-top:1px solid var(--border); }
+  .card {
+    background:var(--bg-panel); border:1px solid var(--border);
+    border-radius:4px; display:flex; flex-direction:column; min-height:0;
+  }
+  .card-head {
+    display:flex; align-items:center; gap:8px;
+    padding:8px 12px; border-bottom:1px solid var(--border);
+    background:var(--bg-panel2);
+    font-size:12px; font-weight:600; color:var(--text);
+    border-radius:4px 4px 0 0;
+  }
+  .card-head .bar {
+    width:3px;height:14px;background:var(--accent);border-radius:1px;
+  }
+  .card-body { padding:12px; display:flex; flex-direction:column; gap:10px; overflow:auto; }
+  /* 控制项 */
+  .field label { display:block; font-size:11px; color:var(--text-dim); margin-bottom:4px; }
+  .field-row { display:flex; gap:8px; }
+  .field-row .field { flex:1; }
+  select,input {
+    width:100%; padding:6px 8px; font-size:12px;
+    background:var(--bg-input); border:1px solid var(--border-light);
+    border-radius:3px; color:var(--text); outline:none;
+  }
+  select:focus,input:focus { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  /* 策略列表(可滚动,同时显示全部) */
+  .strategy-list {
+    max-height:180px; overflow-y:auto;
+    border:1px solid var(--border-light); border-radius:3px;
+    background:var(--bg-input);
+  }
+  .strategy-item {
+    padding:6px 8px; font-size:12px; cursor:pointer;
+    color:var(--text); border-bottom:1px solid var(--border-light);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .strategy-item:last-child { border-bottom:none; }
+  .strategy-item:hover { background:var(--bg-panel2); }
+  .strategy-item.active { background:var(--accent); color:#fff; }
+  .strategy-list::-webkit-scrollbar { width:6px; }
+  .strategy-list::-webkit-scrollbar-thumb { background:var(--border-light); border-radius:3px; }
+  /* 按钮 */
+  .btn {
+    width:100%; padding:8px; font-size:13px; font-weight:600;
+    border:none; border-radius:3px; cursor:pointer;
+    background:linear-gradient(180deg,#4a90c9 0%,var(--accent) 100%);
+    color:#fff; letter-spacing:1px;
+  }
+  .btn:hover { background:var(--accent-hover); }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+  .btn-ghost { background:var(--bg-panel2); border:1px solid var(--border-light); color:var(--text); }
+  .btn-ghost:hover { background:var(--hover2); }
+  .ai-mode.active { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  .btn-row { display:flex; gap:8px; }
+  .btn-row .btn { flex:1; }
+  .diag-warning, .diag-info {
+    padding:8px 10px; border-radius:3px; font-size:12px; margin-bottom:8px; line-height:1.6;
+  }
+  .diag-warning { background:rgba(224,150,90,.1); border:1px solid rgba(224,150,90,.4); color:#e8b78a; }
+  .diag-info { background:rgba(80,140,220,.08); border:1px solid rgba(80,140,220,.3); color:#8ab4e8; }
+  /* ===== PTrade 风格指标区 ===== */
+  .pt-metrics { margin-bottom:10px; }
+  .pt-row1 { display:grid; grid-template-columns:repeat(6,1fr); gap:4px; margin-bottom:4px; }
+  .pt-row2 { display:grid; grid-template-columns:repeat(6,1fr); gap:4px; margin-bottom:6px; }
+  .pt-cell { background:var(--bg-panel2); border:1px solid var(--border); border-radius:3px; padding:6px 4px; text-align:center; }
+  .pt-cell .k { font-size:10px; color:var(--text-dim); white-space:nowrap; }
+  .pt-cell .v { font-size:14px; font-weight:700; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .pt-sub { display:grid; grid-template-columns:repeat(6,1fr); gap:4px; font-size:11px; color:var(--text-dim); }
+  .pt-sub .s { text-align:center; padding:3px 2px; background:rgba(255,255,255,.02); border-radius:2px; }
+  .pt-sub .s b { display:block; color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
+  /* ===== 详情区双tab ===== */
+  .dt-tabs { display:flex; align-items:center; gap:2px; margin-top:12px; border-bottom:1px solid var(--border); }
+  .dt-tab { padding:5px 14px; font-size:12px; cursor:pointer; color:var(--text-dim); border:1px solid transparent; border-bottom:none; border-radius:3px 3px 0 0; position:relative; top:1px; }
+  .dt-tab.active { color:var(--accent); background:var(--bg-panel); border-color:var(--border); font-weight:600; }
+  .dt-tab.active::after { content:''; position:absolute; left:0;right:0;bottom:-1px;height:2px;background:var(--accent); }
+  .dt-actions { margin-left:auto; display:flex; gap:6px; padding:3px 0; }
+  .mini-btn { padding:2px 10px; font-size:11px; background:var(--bg-panel2); border:1px solid var(--border-light); color:var(--text); border-radius:3px; cursor:pointer; }
+  .mini-btn:hover { background:var(--hover2); border-color:var(--accent); }
+  .dt-summary { font-size:11px; color:var(--text-dim); padding:6px 2px; }
+  .dt-panel { max-height:320px; overflow:auto; }
+  .dt-date-row {
+    display:flex; align-items:center; gap:8px; padding:5px 8px;
+    cursor:pointer; font-size:12px; background:var(--bg-panel2);
+    border:1px solid var(--border); border-radius:3px; margin-top:4px;
+  }
+  .dt-date-row:hover { background:var(--hover2); }
+  .dt-date-row .arrow { font-size:10px; color:var(--text-dim); width:12px; }
+  .dt-date-row .cnt { color:var(--text-faint); font-size:11px; }
+  .dt-date-row .sums { margin-left:auto; display:flex; gap:14px; font-size:11px; color:var(--text-dim); font-variant-numeric:tabular-nums; }
+  .dt-children { display:none; padding:2px 0 6px 20px; }
+  .dt-children.open { display:block; }
+  .dt-children table { width:100%; border-collapse:collapse; font-size:11px; }
+  .dt-children th { text-align:left; padding:4px 8px; color:var(--text-dim); border-bottom:1px solid var(--border-light); font-weight:400; }
+  .dt-children td { padding:4px 8px; border-bottom:1px solid var(--border); font-variant-numeric:tabular-nums; }
+  /* 指标卡(保留旧类以防其他tab使用) */
+
+  .metrics { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin-bottom:10px; }
+  .metric { background:var(--bg-panel2); border:1px solid var(--border); border-radius:3px; padding:8px 6px; text-align:center; }
+  .metric .k { font-size:10px; color:var(--text-dim); }
+  .metric .v { font-size:15px; font-weight:700; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .up { color:var(--up); } .down { color:var(--down); } .neutral { color:var(--text); }
+  /* 图表 */
+  .chart-box { background:var(--bg-panel2); border:1px solid var(--border); border-radius:3px; padding:6px; }
+  #chart { width:100%; height:340px; }
+  /* 中间编辑器列 */
+  .editor-col {
+    flex:1; min-width:0; display:flex; flex-direction:column;
+    background:var(--bg-panel); border-right:1px solid var(--border);
+    min-width:340px;
+  }
+  .editor-col .ed-head {
+    display:flex; align-items:center; gap:10px;
+    padding:6px 12px; border-bottom:1px solid var(--border);
+    background:var(--bg-panel2); font-size:12px; flex-shrink:0;
+  }
+  .editor-col .ed-head .ed-name { font-weight:600; color:var(--text); }
+  .editor-col .ed-head .ed-file { color:var(--text-faint); font-size:11px; }
+  .editor-col .ed-head .ed-actions { margin-left:auto; display:flex; gap:6px; align-items:center; }
+  .editor-col .ed-head .ed-actions select { width:56px; padding:2px 4px; font-size:11px; }
+  .editor-col .ed-body { flex:1; min-height:0; padding:6px; }
+  .editor-col .ed-status {
+    font-size:11px; color:var(--text-faint); padding:4px 12px;
+    border-top:1px solid var(--border); flex-shrink:0;
+  }
+  /* 右侧: 回测历史+结果面板 */
+  .right-col {
+    width:560px; flex-shrink:0; display:flex; flex-direction:column;
+    background:var(--bg-panel); min-height:0;
+  }
+  .right-col .rh-head {
+    display:flex; align-items:center; gap:10px;
+    padding:6px 12px; border-bottom:1px solid var(--border);
+    background:var(--bg-panel2); font-size:12px; flex-shrink:0;
+  }
+  .right-col .rh-head .rh-title { font-weight:600; }
+  .right-col .rh-head .rh-sub { color:var(--text-faint); font-size:11px; }
+  .right-col .rh-head .rh-sub {
+    flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .right-col .rh-head .tabs {
+    flex:0 0 100%; flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-inline:contain;
+    padding-bottom:2px; border:0; background:transparent;
+  }
+  .right-col .rh-head .tab { flex:none; padding-inline:12px; }
+  .right-col .rh-head .rh-actions { margin-left:auto; display:flex; gap:6px; }
+  .right-col .rh-body { flex:1; overflow:auto; padding:12px; min-height:0; }
+  .hist-table { width:100%; border-collapse:collapse; font-size:11px; }
+  .hist-table th {
+    text-align:left; padding:6px 8px; border-bottom:1px solid var(--border-light);
+    background:var(--bg-panel2); position:sticky; top:0; font-weight:600;
+    cursor:pointer; white-space:nowrap;
+  }
+  .hist-table td { padding:6px 8px; border-bottom:1px solid var(--border); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .hist-table tr:hover { background:var(--bg-panel2); cursor:pointer; }
+  .hist-table tr.selected { background:var(--tab-active); }
+
+  /* 标签页(仿 PTrade 底部/顶部 tab) */
+  .tabs { display:flex; gap:2px; padding:6px 8px 0; border-bottom:1px solid var(--border); background:var(--bg-panel2); flex-shrink:0; }
+  .tab {
+    padding:7px 18px; font-size:12px; cursor:pointer;
+    color:var(--text-dim); border:1px solid transparent; border-bottom:none;
+    border-radius:3px 3px 0 0; position:relative; top:1px;
+  }
+  .tab:hover { color:var(--text); background:var(--hover); }
+  .tab.active {
+    color:var(--accent); background:var(--bg-panel);
+    border-color:var(--border); font-weight:600;
+  }
+  .tab.active::after {
+    content:''; position:absolute; left:0;right:0;bottom:-1px;height:2px;background:var(--accent);
+  }
+  .tabbody { flex:1; overflow:auto; padding:14px; min-height:0; }
+  /* 表格 */
+  .trades { width:100%; border-collapse:collapse; font-size:11px; }
+  .trades th {
+    text-align:left; padding:6px 8px; color:var(--text-dim);
+    border-bottom:1px solid var(--border-light); background:var(--bg-panel2);
+    position:sticky; top:0; font-weight:600;
+  }
+  .trades td { padding:6px 8px; border-bottom:1px solid var(--border); font-variant-numeric:tabular-nums; }
+  .trades tr:hover { background:var(--bg-panel2); }
+  /* 策略编辑器(大区域) */
+  .editor-panel {
+    display:flex; flex-direction:column;
+    border-bottom:1px solid var(--border);
+    flex:0 0 46%; min-height:220px;
+  }
+  .editor-body { flex:1; min-height:0; padding:10px; }
+  #monacoEditor { width:100%; height:100%; min-height:200px; }
+  #editorWrap { border:1px solid var(--border-light); border-radius:3px; overflow:hidden; height:100%; }
+  .editor-status { font-size:11px; color:var(--text-faint); padding:4px 12px; border-top:1px solid var(--border); }
+  .btn-sm { width:auto; padding:4px 12px; font-size:11px; }
+  .editor-toolbar { display:flex; justify-content:flex-end; gap:6px; }
+  .editor-toolbar .btn { width:auto; padding:5px 12px; font-size:11px; }
+  .section-title { font-size:12px; font-weight:600; color:var(--text); margin-bottom:8px; }
+  .status { font-size:11px; color:var(--text-dim); margin-top:6px; text-align:center; }
+  .err { color:var(--up); font-size:12px; padding:8px; background:var(--err-bg); border:1px solid var(--err-border); border-radius:3px; }
+  .hidden { display:none; }
+  .opt-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px; }
+  .opt-result { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px; }
+  /* 底部状态栏 */
+  .statusbar {
+    height:26px; flex-shrink:0;
+    display:flex; align-items:center; gap:20px;
+    padding:0 20px; font-size:11px; color:var(--text-dim);
+    background:var(--titlebar); border-top:1px solid var(--border);
+  }
+  .statusbar .sep { color:var(--border-light); }
+  .statusbar .right { margin-left:auto; display:flex; gap:16px; }
+  /* 滚动条 */
+  ::-webkit-scrollbar { width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb { background:var(--border-light); border-radius:4px; }
+  ::-webkit-scrollbar-thumb:hover { background:#3a4a62; }
+  ::-webkit-scrollbar-track { background:transparent; }
+</style>
+</head>
+<body>
+<dialog id="localSettings" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">配置工作区</h2>
+  <p class="settings-intro">选择回测数据源。需要生成或转换策略时，再配置 AI 模型。</p>
+  <div class="settings-actions">
+    <button type="button" onclick="runDemoBacktest(this)">用真实行情运行示例</button>
+  </div>
+  <div class="settings-grid">
+  <fieldset>
+    <legend>行情数据</legend>
+    <div id="settingsDuckDB">
+      <label for="settingsDB">DuckDB 文件</label>
+      <div class="settings-row">
+      <input id="settingsDB" aria-label="DuckDB 文件路径" placeholder="本机 DuckDB 文件完整路径">
+      <button onclick="chooseDuckDB()">选择文件</button>
+      </div>
+      <p class="settings-hint">保存时会只读检查日线表和复权因子表。</p>
+    </div>
+    <div class="settings-actions"><button class="settings-primary" onclick="runLocalSetting('save-data')">保存回测用库</button></div>
+    <div id="settingsIwa">
+      <h3>伊瓦下载</h3>
+      <label for="settingsIwaKey">伊瓦数据 Key</label>
+      <input id="settingsIwaKey" type="password" aria-label="伊瓦数据 Key" placeholder="可选，找不到本机 Token 时使用">
+      <p class="settings-hint">使用默认接口时，验证和下载会自动读取本机伊瓦 AI 的最新 Token。每次登录伊瓦 AI 都会生成新 Token，无需重新粘贴。</p>
+      <p class="settings-hint">手动查看：打开 <code>~/.iwaos/storage/db-connections.json</code>（Windows 为 <code>%USERPROFILE%\.iwaos\storage\db-connections.json</code>），找到 <code>iwaos-cloud-default</code> 条目里的 <code>yuhuToken</code>。</p>
+      <details>
+        <summary>高级设置</summary>
+        <label for="settingsIwaEndpoint">伊瓦数据接口地址</label>
+        <input id="settingsIwaEndpoint" type="url" spellcheck="false">
+        <p class="settings-hint">默认使用伊瓦的 HTTP 接口，Key 会明文传输。</p>
+      </details>
+      <div class="settings-actions">
+      <button onclick="runLocalSetting('iwa-test')">验证伊瓦 Key</button>
+      <button onclick="runLocalSetting('save-iwa')">保存伊瓦配置</button>
+      <button onclick="runLocalSetting('download')">下载近 30 天</button>
+      </div>
+      <p class="settings-hint">下载写入上方已保存的回测用库。</p>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>AI 大模型</legend>
+    <label for="settingsProviderButton">模型供应商</label>
+    <div class="provider-picker">
+      <button type="button" id="settingsProviderButton" class="provider-button" aria-expanded="false" aria-controls="settingsProviders" onclick="toggleModelProviders()"></button>
+      <div id="settingsProviders" class="provider-options" hidden></div>
+    </div>
+    <label for="settingsModelURL">OpenAI 兼容 API 地址</label>
+    <input id="settingsModelURL" placeholder="https://api.example.com/v1">
+    <p id="settingsProviderHint" class="settings-hint"></p>
+    <label for="settingsModelName">模型名称</label>
+    <select id="settingsModelChoice" aria-label="选择模型" onchange="selectModelPreset()"></select>
+    <input id="settingsModelName" aria-label="模型名称" placeholder="模型名称">
+    <label for="settingsModelKey">API Key</label>
+    <input id="settingsModelKey" type="password" aria-label="模型 API Key" placeholder="API Key">
+    <div class="settings-actions">
+    <button onclick="runLocalSetting('model-test')">在线验证模型</button>
+    <button onclick="runLocalSetting('model-batch')">用当前 Key 批量验证</button>
+    <button class="settings-primary" onclick="runLocalSetting('save-model')">验证并保存</button>
+    </div>
+    <ul id="modelBatchResults" aria-live="polite" style="max-height:155px;overflow:auto"></ul>
+  </fieldset>
+  </div>
+  <div class="settings-footer">
+  <p id="settingsResult" role="status"></p>
+  <button onclick="document.getElementById('localSettings').close()">关闭</button>
+  </div>
+</dialog>
+<div class="titlebar">
+  <div class="brand">
+    <img class="logo" src="/icon.png" alt="" width="40" height="40">
+    <div>
+      <div class="name">MiniPTrade</div>
+      <div class="sub">本地回测客户端</div>
+    </div>
+  </div>
+  <div class="titlebar-right">
+    <div class="conn"><span class="dot err" id="connDot"></span><span id="connText">连接中...</span></div>
+    <select id="themeSel" class="theme-sel" onchange="applyTheme(this.value)" title="切换皮肤">
+      <option value="ptrade">PTrade 深蓝</option>
+      <option value="light">亮色</option>
+      <option value="violet">暗紫</option>
+      <option value="green">护眼绿</option>
+    </select>
+    <span class="time" id="clock"></span>
+    <button type="button" class="settings-trigger" onclick="openLocalSettings()"><span aria-hidden="true">⚙</span> 设置</button>
+  </div>
+</div>
+
+<!-- 顶部工具栏: 回测参数横排 (仿 SimTradeDesk) -->
+<div class="toolbar">
+  <div class="tb-field"><label>开始:</label><input type="date" id="startDate" value="2024-01-01"></div>
+  <div class="tb-field"><label>结束:</label><input type="date" id="endDate" value="2024-12-31"></div>
+  <div class="tb-field"><label>本金:</label><input type="number" id="capital" value="100000" step="10000" min="10000" style="font-variant-numeric:tabular-nums"></div>
+  <div class="tb-field"><label>频率:</label>
+    <select id="frequency">
+      <option value="1d">日线</option>
+      <option value="60m">60分钟</option>
+      <option value="30m">30分钟</option>
+      <option value="15m">15分钟</option>
+      <option value="5m">5分钟</option>
+      <option value="1m">1分钟</option>
+    </select>
+  </div>
+  <div class="tb-field"><label>基准:</label>
+    <select id="benchmark">
+      <option value="000300.SS">沪深300</option>
+      <option value="000905.SS">中证500</option>
+      <option value="000001.SS">上证指数</option>
+      <option value="399001.SZ">深证成指</option>
+    </select>
+  </div>
+  <label class="tb-field strict-toggle" title="开启后按原生 PTrade 行为报错: .SH 基准/标的不识别、调度缺 context/day 报错。用于上线前预演">
+    <input type="checkbox" id="strictMode" style="width:auto"> 严格模式(原生对齐)
+  </label>
+  <button class="btn-run" id="runBtn" onclick="runBacktest()" title="回测会以当前用户权限执行策略 Python 代码">▶ 运行回测</button>
+  <span class="tb-status" id="status"></span>
+  <span class="bt-progress hidden" id="btProgressWrap"><span class="bt-progress-bar" id="btProgressBar" style="width:0%"></span></span><span class="tb-status hidden" id="btProgressPct"></span>
+  <span id="errorBox" class="err hidden" style="margin-left:8px"></span>
+</div>
+
+<div class="workspace">
+  <!-- 左栏: 策略列表 + 日志终端 -->
+  <div class="sidebar">
+    <div class="panel-title"><span>策略</span><span class="add-btn" title="新建策略" onclick="newStrategy()">＋</span></div>
+    <div id="strategyList" class="strategy-list"></div>
+  </div>
+
+  <!-- 中栏: 策略编辑器 -->
+  <div class="editor-col">
+    <div class="ed-head">
+      <span class="ed-name" id="edStrategyName">未选择策略</span>
+      <span class="ed-file">strategy.py</span>
+      <div class="ed-actions">
+        <label style="font-size:11px;color:var(--text-dim)">字体</label>
+        <select id="fontSel" onchange="changeFontSize(this.value)">
+          <option value="11">11</option><option value="12">12</option>
+          <option value="13" selected>13</option><option value="14">14</option><option value="15">15</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" id="saveBtn" onclick="saveCode()" disabled>💾 保存</button>
+      </div>
+    </div>
+    <div class="ed-body">
+      <div id="editorWrap"><div id="monacoEditor"></div></div>
+    </div>
+    <div class="ed-status" id="editorStatus">选择左侧策略即可编辑</div>
+    <div class="terminal">
+      <div class="term-head">
+        <div class="term-tab active" id="termtab-log" onclick="switchTermTab('log')">日志</div>
+        <div class="term-tab" id="termtab-err" onclick="switchTermTab('err')">报错</div>
+      </div>
+      <div class="term-body" id="termBody" oncontextmenu="showTermMenu(event);return false">等待日志输出...</div>
+      <div class="term-body hidden" id="termErrBody" oncontextmenu="showTermMenu(event);return false">暂无报错</div>
+      <div id="termMenu" class="term-menu hidden" oncontextmenu="return false">
+        <div class="term-menu-item" onclick="clearTerm()">清空日志</div>
+        <div class="term-menu-item" onclick="copyTerm()">复制全部</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右栏: 回测历史 + 功能 tabs -->
+  <div class="right-col">
+    <div class="rh-head">
+      <span class="rh-title">回测</span>
+      <span class="rh-sub" id="rhScope"></span>
+      <div class="tabs" aria-label="回测功能">
+        <div class="tab active" id="tabbtn-result" onclick="switchTab('result')">结果</div>
+        <div class="tab" id="tabbtn-history" onclick="switchTab('history')">历史</div>
+        <div class="tab" id="tabbtn-optimizer" onclick="switchTab('optimizer')">优化</div>
+        <div class="tab" id="tabbtn-compare" onclick="switchTab('compare')">对比</div>
+        <div class="tab" id="tabbtn-ai" onclick="switchTab('ai')">AI</div>
+        <div class="tab" id="tabbtn-convert" onclick="switchTab('convert')">转换</div>
+        <div class="tab" id="tabbtn-data" onclick="switchTab('data')">数据</div>
+      </div>
+    </div>
+    <div class="rh-body tabbody">
+      <div id="tab-result">
+        <p id="resultContext" class="hidden"></p>
+        <p id="demoResultNote" class="hidden" role="status"></p>
+        <div id="diagBar" style="display:none"></div>
+        <!-- PTrade 风格指标区: 两行大指标 + 小指标行 -->
+        <div id="metrics" class="pt-metrics"></div>
+        <!-- 五联动子图 -->
+        <div class="chart-box"><div id="chart" style="height:520px"></div></div>
+        <!-- 详情区: 每日持仓 / 交易详情 双tab -->
+        <div class="dt-tabs">
+          <div class="dt-tab active" id="dttab-holdings" onclick="switchDetailTab('holdings')">每日持仓</div>
+          <div class="dt-tab" id="dttab-trades" onclick="switchDetailTab('trades')">交易详情</div>
+          <div class="dt-actions">
+            <button class="mini-btn" onclick="toggleExpandAll()" id="expandAllBtn">全部展开</button>
+            <button class="mini-btn" onclick="exportDetailCSV()">导出CSV</button>
+          </div>
+        </div>
+        <div id="detailSummary" class="dt-summary"></div>
+        <div id="detailPanel" class="dt-panel"></div>
+      </div>
+
+      <div id="tab-optimizer" class="hidden">
+        <div class="opt-grid">
+          <div>
+            <label>优化期开始</label>
+            <input type="date" id="optStart" value="2023-01-01">
+          </div>
+          <div>
+            <label>优化期结束</label>
+            <input type="date" id="optEnd" value="2024-06-30">
+          </div>
+          <div>
+            <label>留存期开始 (walk-forward验证)</label>
+            <input type="date" id="holdStart" value="2024-07-01">
+          </div>
+          <div>
+            <label>留存期结束</label>
+            <input type="date" id="holdEnd" value="2024-12-31">
+          </div>
+          <div>
+            <label>优化目标</label>
+            <select id="objective">
+              <option value="sharpe">Sharpe</option>
+              <option value="total_return">总收益</option>
+              <option value="annual_return">年化收益</option>
+            </select>
+          </div>
+          <div>
+            <label>初试资金</label>
+            <input type="number" id="optCapital" value="100000">
+          </div>
+        </div>
+        <div class="field">
+          <label for="optParameters">候选参数（留空使用策略配置）</label>
+          <textarea id="optParameters" rows="3" placeholder="g.grid_size = 0.02, 0.03, 0.04"></textarea>
+          <button class="btn secondary" type="button" onclick="suggestOptimizeParameters()">推荐参数</button>
+        </div>
+        <button class="btn" id="optBtn" onclick="runOptimize()">🔍 运行参数优化</button>
+        <div id="optStatus" class="status"></div>
+        <div id="optError" class="err hidden"></div>
+        <div id="optResult"></div>
+      </div>
+
+      <div id="tab-compare" class="hidden">
+        <div class="section-title">选择要对比的回测记录（历史记录中）</div>
+        <div id="compareList" style="margin-bottom:12px"></div>
+        <button class="btn" id="compareBtn" onclick="runCompare()" disabled>📊 对比所选</button>
+        <div class="chart-box"><div id="compareChart" style="height:320px"></div></div>
+        <div id="compareMetrics"></div>
+      </div>
+
+      <div id="tab-history" class="hidden">
+        <div class="section-title">历史回测记录</div>
+        <table class="trades" id="historyTable"></table>
+      </div>
+
+      <div id="tab-ai" class="hidden">
+        <div class="section-title">🤖 通用 AI 助手（生成 / 修改 / 解释 / 问答）</div>
+        <div class="field">
+          <label for="aiModelPicker">当前模型</label>
+          <select id="aiModelPicker" onchange="activateChatModel()"></select>
+          <button class="btn btn-ghost" onclick="openLocalSettings()">配置模型</button>
+        </div>
+        <div class="field">
+          <label>模式</label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-ghost ai-mode active" data-mode="generation" onclick="setAiMode('generation')">✨ 生成策略</button>
+            <button class="btn btn-ghost ai-mode" data-mode="edit" onclick="setAiMode('edit')">✏️ 修改当前代码</button>
+            <button class="btn btn-ghost ai-mode" data-mode="explain" onclick="setAiMode('explain')">📖 解释当前代码</button>
+            <button class="btn btn-ghost ai-mode" data-mode="chat" onclick="setAiMode('chat')">💬 自由问答</button>
+          </div>
+        </div>
+        <div class="field">
+          <label id="aiPromptLabel">描述你的策略需求</label>
+          <textarea id="aiPrompt" rows="4" style="width:100%;background:var(--bg-panel2);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:8px;font-size:12px;resize:vertical" placeholder="例如：写一个双均线策略，MA10上穿MA30金叉买入贵州茅台600519.SH，死叉清仓，初始资金10万"></textarea>
+        </div>
+        <div style="margin:8px 0;display:flex;gap:8px;align-items:center">
+          <button class="btn" id="aiSendBtn" onclick="aiChat()">🚀 发送</button>
+          <button class="btn btn-ghost" id="aiStopBtn" onclick="aiRequest?.abort()" disabled>停止接收</button>
+          <button class="btn btn-ghost" onclick="aiApplyToEditor()" id="aiApplyBtn" disabled>📝 应用修改到编辑器</button>
+          <button class="btn btn-ghost" onclick="aiSave()" id="aiSaveBtn">💾 保存为新策略</button>
+        </div>
+        <div id="aiStatus" class="status" role="status"></div>
+        <div id="aiWarnings"></div>
+        <div class="field">
+          <label>AI 回复</label>
+          <textarea id="aiOutput" rows="20" readonly style="width:100%;background:var(--code-bg);color:var(--code-text);border:1px solid var(--border);border-radius:3px;padding:8px;font-family:Consolas,monospace;font-size:12px;white-space:pre"></textarea>
+        </div>
+      </div>
+
+      <div id="tab-convert" class="hidden">
+        <div class="section-title">🔁 聚宽(JoinQuant)策略转 PTrade</div>
+        <div class="field">
+          <label>粘贴聚宽策略源码</label>
+          <textarea id="jqSource" rows="8" style="width:100%;background:var(--bg-panel2);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:8px;font-family:Consolas,monospace;font-size:12px;white-space:pre" placeholder="粘贴聚宽策略源码..."></textarea>
+        </div>
+        <div style="margin:8px 0;display:flex;gap:8px;align-items:center">
+          <label style="font-size:12px;color:var(--text-dim)">转换引擎</label>
+          <select id="convertEngine" style="background:var(--bg-panel2);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:4px 8px">
+            <option value="model">模型 (DeepSeek)</option>
+            <option value="easyxt_rules">离线规则 (内嵌转换器)</option>
+          </select>
+          <button class="btn" onclick="jqConvert()">🔁 转换</button>
+          <button class="btn btn-ghost" onclick="jqUseInEditor()" id="jqUseBtn" disabled>📥 载入编辑器</button>
+          <button class="btn btn-ghost" onclick="jqSave()" id="jqSaveBtn" disabled>💾 保存为新策略</button>
+          <span id="jqStatus" class="status" style="margin-left:8px"></span>
+        </div>
+        <div id="jqWarnings"></div>
+        <div class="field">
+          <label>转换结果 (PTrade 代码)</label>
+          <textarea id="jqCode" rows="8" readonly style="width:100%;background:var(--code-bg);color:var(--code-text);border:1px solid var(--border);border-radius:3px;padding:8px;font-family:Consolas,monospace;font-size:12px;white-space:pre"></textarea>
+        </div>
+      </div>
+      <div id="tab-history" class="hidden">
+        <div class="section-title">回测历史 (点击行查看详情)</div>
+        <table class="trades" id="historyTable"></table>
+      </div>
+
+      <div id="tab-data" class="hidden">
+        <div class="section-title">📥 数据下载（伊瓦云 → 本地引擎）</div>
+        <div class="field">
+          <label>数据源：依瓦云玉湖大数据（方案A）</label>
+          <div style="font-size:12px;color:var(--text-dim);margin-bottom:8px">
+            日线、复权因子和分钟行情均下载到设置中选定的 DuckDB，回测读取同一份库。
+            留空日期 = 增量下载（从本地已有数据续下到最新）。
+          </div>
+        </div>
+        <div class="field">
+          <label>起始日期（留空=增量）</label>
+          <input type="date" id="dataStart" style="background:var(--bg-input);border:1px solid var(--border-light);color:var(--text);border-radius:3px;padding:4px 8px">
+        </div>
+        <div class="field">
+          <label>结束日期（留空=今天）</label>
+          <input type="date" id="dataEnd" style="background:var(--bg-input);border:1px solid var(--border-light);color:var(--text);border-radius:3px;padding:4px 8px">
+        </div>
+        <div style="margin:8px 0;display:flex;gap:12px;align-items:center;font-size:12px;color:var(--text-dim)">
+          <label><input type="checkbox" id="dataDaily" checked> 日线行情</label>
+          <label><input type="checkbox" id="dataAdj" checked> 复权因子</label>
+        </div>
+        <div class="field">
+          <label for="dataMinute">分钟行情周期</label>
+          <select id="dataMinute" onchange="document.getElementById('minuteDownloadFields').hidden = !this.value">
+            <option value="">不下载分钟行情</option>
+            <option value="1m">1 分钟</option><option value="5m">5 分钟</option>
+            <option value="15m">15 分钟</option><option value="30m">30 分钟</option>
+            <option value="60m">60 分钟</option>
+          </select>
+          <div id="minuteDownloadFields" hidden>
+            <label for="dataCodes">股票代码（最多 10 只，需填写起止日期）</label>
+            <input id="dataCodes" placeholder="例如 000001.SZ,600519.SH">
+          </div>
+        </div>
+        <div style="margin:8px 0;display:flex;gap:8px;align-items:center">
+          <button class="btn" onclick="runDataDownload()">⬇️ 下载数据</button>
+          <button class="btn btn-ghost" onclick="refreshDataStatus()">刷新覆盖统计</button>
+          <span id="dataStatus" class="status" style="margin-left:8px"></span>
+        </div>
+        <div id="dataResult" class="field" style="margin-top:10px">
+          <label>本地数据覆盖情况</label>
+          <div id="dataInfo" style="font-size:12px;color:var(--text-dim);background:var(--bg-panel2);border:1px solid var(--border);border-radius:3px;padding:10px">加载中...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<div class="statusbar">
+  <span>● MiniPTrade 本地回测引擎</span>
+  <span class="sep">|</span>
+  <span id="engineInfo">引擎: miniptrade</span>
+  <span class="right">
+    <span id="statusbarConn">后端未连接</span>
+    <span class="sep">|</span>
+    <span>数据源: DuckDB</span>
+  </span>
+</div>
+
+<script>
+const API = '';
+let chart = null;
+let compareChart = null;
+let currentResult = null;
+let historyCache = [];
+let currentDetail = null;   // 当前回测完整结果 (明细区用)
+let detailTab = 'holdings'; // 明细区当前tab
+let detailExpanded = false;
+let lastRunLogTail = '';    // 最近回测日志尾部 (AI 上下文用)
+let lastDiagnosisText = ''; // 最近回测诊断文本 (AI 上下文用)
+
+// 全局格式化函数(供 renderDetailPanel/renderPTradeCharts 等所有函数复用)
+function fmt(v, dg=2) { return v==null||v===undefined ? '-' : Number(v).toFixed(dg); }
+
+async function api(path, opts) {
+  const r = await fetch(API + path, opts);
+  if (!r.ok) { const d = await r.json().catch(()=>({})); throw new Error(d.detail || 'HTTP '+r.status); }
+  return r.json();
+}
+</script>
+</body>
+</html>
+<script>
+// ---- 自定义输入框(替代 window.prompt, Electron 不支持 prompt) ----
+let _promptResolve = null;
+function ensurePromptModal() {
+  if (document.getElementById('__ptPromptModal')) return;
+  const m = document.createElement('div');
+  m.id = '__ptPromptModal';
+  m.style.cssText = 'position:fixed;inset:0;z-index:99999;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55);';
+  m.innerHTML = `
+    <div style="background:var(--bg-panel2,#141c28);border:1px solid var(--border-light,#2a3a52);border-radius:8px;padding:20px 24px;min-width:340px;box-shadow:0 12px 40px rgba(0,0,0,.5);">
+      <div id="__ptPromptTitle" style="color:var(--text,#c8d3e0);font-size:14px;font-weight:600;margin-bottom:14px;"></div>
+      <input id="__ptPromptInput" type="text" style="width:100%;box-sizing:border-box;padding:8px 10px;background:var(--bg-input,#0c1119);color:var(--text,#c8d3e0);border:1px solid var(--border,#1e2a3a);border-radius:5px;font-size:13px;outline:none;">
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+        <button id="__promptCancel" style="padding:6px 18px;background:transparent;color:var(--text-dim,#7a8aa0);border:1px solid var(--border,#1e2a3a);border-radius:5px;cursor:pointer;font-size:13px;">取消</button>
+        <button id="__promptOk" style="padding:6px 18px;background:var(--accent,#3b82c4);color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:13px;">确定</button>
+      </div>
+    </div>`;
+  document.body.appendChild(m);
+  const ok = m.querySelector('#__promptOk');
+  const cancel = m.querySelector('#__promptCancel');
+  const input = m.querySelector('#__ptPromptInput');
+  const close = (val) => { m.style.display = 'none'; _promptResolve(val); };
+  ok.addEventListener('click', () => close(input.value));
+  cancel.addEventListener('click', () => close(null));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') close(input.value); if (e.key === 'Escape') close(null); });
+  m.addEventListener('click', (e) => { if (e.target === m) close(null); });
+}
+function promptDialog(title, defaultValue, placeholder) {
+  ensurePromptModal();
+  const m = document.getElementById('__ptPromptModal');
+  const input = m.querySelector('#__ptPromptInput');
+  document.getElementById('__ptPromptTitle').textContent = title;
+  input.value = defaultValue || '';
+  input.placeholder = placeholder || '';
+  m.style.display = 'flex';
+  input.focus(); input.select();
+  return new Promise((resolve) => { _promptResolve = resolve; });
+}
+// ---- 初始化 ----
+async function init() {
+  try {
+    await api('/api/health'); setBadge(true);
+    if (!(await api('/api/local-settings')).data_source) await openLocalSettings();
+    await refreshChatModels();
+  } catch(e) { setBadge(false); }
+  await loadStrategies();
+  loadHistory();
+}
+const settingsField = id => document.getElementById(id);
+const modelProviders = [
+  {name:'DeepSeek', avatar:'DS', color:'#4263e8', url:'https://api.deepseek.com/v1', models:['deepseek-chat','deepseek-reasoner']},
+  {name:'OpenAI', avatar:'OA', color:'#176b52', url:'https://api.openai.com/v1', models:['gpt-5-mini','gpt-4.1-mini']},
+  {name:'通义千问 · 阿里云百炼', avatar:'QW', color:'#6350d8', url:'https://dashscope.aliyuncs.com/compatible-mode/v1', models:['qwen-plus','qwen-max','qwen-turbo']},
+  {name:'智谱 AI · 普通 API', avatar:'GLM', color:'#215ab6',
+   url:'https://open.bigmodel.cn/api/paas/v4',
+   models:['glm-5.3','glm-5.3-flash','glm-5.2','glm-4.6','glm-4.5-air'],
+   hint:'使用开放平台余额或资源包。GLM-5.4 请选择智谱 Coding Plan。'},
+  {name:'智谱 Coding Plan', avatar:'GLM', color:'#5b43ae',
+   url:'https://open.bigmodel.cn/api/coding/paas/v4',
+   models:['glm-5.4','glm-5.3','glm-5.3-flash','glm-5.2'],
+   hint:'使用智谱编程套餐额度。请填写对应套餐的 Key。'},
+  {name:'Moonshot · Kimi', avatar:'K', color:'#3358a7', url:'https://api.moonshot.cn/v1', models:['kimi-k2.5','moonshot-v1-8k']},
+  {name:'Kimi Coding Plan', avatar:'K', color:'#5543a0', url:'https://api.kimi.com/coding/v1', models:['kimi-for-coding'], hint:'使用编程套餐 Key，采用 Anthropic Messages。'},
+  {name:'Anthropic · Claude', avatar:'CL', color:'#a45f43', url:'https://api.anthropic.com/v1', models:['claude-sonnet-4-6','claude-opus-4-6']},
+  {name:'Google Gemini', avatar:'G', color:'#3469d0', url:'https://generativelanguage.googleapis.com/v1beta/openai', models:['gemini-2.5-flash','gemini-2.5-pro']},
+  {name:'OpenRouter', avatar:'OR', color:'#6944a7', url:'https://openrouter.ai/api/v1', models:['deepseek/deepseek-chat','openai/gpt-5-mini']},
+  {name:'阶跃星辰 · Step', avatar:'ST', color:'#266d87', url:'https://api.stepfun.com/v1', models:['step-3.5-flash']},
+  {name:'腾讯混元 · TokenHub', avatar:'TH', color:'#2160a2', url:'https://tokenhub.tencentmaas.com/plan/v3', models:['kimi-k2.5'], hint:'使用腾讯 TokenHub 套餐 Key，可手动输入其他模型 ID。'},
+  {name:'小米 MiMo · Token Plan', avatar:'MI', color:'#a8460f', url:'https://token-plan-cn.xiaomimimo.com/v1', models:[], hint:'请输入套餐面板中的模型 ID。'},
+  {name:'本地 Ollama', avatar:'OL', color:'#44515f', url:'http://127.0.0.1:11434/v1', models:['qwen3','deepseek-r1'], hint:'选择已在本机下载的模型。API Key 可留空。'},
+  {name:'自定义网关', avatar:'API', color:'#53647b', url:'', models:[]}
+];
+async function refreshChatModels() {
+  const values = await api('/api/local-settings');
+  const picker = settingsField('aiModelPicker');
+  picker.replaceChildren(new Option(values.model_name || '请先验证并保存模型', ''),
+    ...values.verified_models.map(item => {
+      const provider = modelProviders.find(entry => entry.url === item.url);
+      return new Option(`${provider?.name || new URL(item.url).hostname} · ${item.model}`, item.id);
+    }));
+  picker.value = values.active_model_id || '';
+}
+async function activateChatModel() {
+  const picker = settingsField('aiModelPicker');
+  if (!picker.value) return refreshChatModels();
+  picker.disabled = true;
+  try {
+    await api('/api/local-settings/activate-model', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({profile_id:picker.value})});
+    settingsField('aiStatus').textContent = '模型已切换';
+  } catch (error) {
+    settingsField('aiStatus').textContent = error.message;
+  } finally {
+    picker.disabled = false;
+    await refreshChatModels();
+  }
+}
+function providerLabel(provider) {
+  const avatar = document.createElement('span');
+  avatar.className = 'provider-avatar';
+  avatar.style.setProperty('--provider-color', provider.color);
+  avatar.textContent = provider.avatar;
+  avatar.setAttribute('aria-hidden', 'true');
+  const caption = document.createElement('span');
+  caption.className = 'provider-caption';
+  const name = document.createElement('strong');
+  name.textContent = provider.name;
+  const host = document.createElement('small');
+  host.textContent = provider.url ? new URL(provider.url).hostname : 'OpenAI 兼容接口';
+  caption.append(name, host);
+  return [avatar, caption];
+}
+function toggleModelProviders(open = settingsField('settingsProviders').hidden) {
+  settingsField('settingsProviders').hidden = !open;
+  settingsField('settingsProviderButton').setAttribute('aria-expanded', String(open));
+  if (open) settingsField('settingsProviders').querySelector('button')?.focus();
+}
+function showModelProvider(provider, model) {
+  const caret = document.createElement('span');
+  caret.textContent = '▾';
+  settingsField('settingsProviderButton').replaceChildren(...providerLabel(provider), caret);
+  settingsField('settingsProviderHint').textContent = provider.hint || '';
+  const dropdown = settingsField('settingsModelChoice');
+  dropdown.replaceChildren(...provider.models.map(name => new Option(name, name)),
+                           new Option('手动输入模型 ID', ''));
+  dropdown.value = provider.models.includes(model) ? model : '';
+  settingsField('settingsModelName').value = model;
+  settingsField('settingsModelName').hidden = Boolean(dropdown.value);
+}
+function selectModelPreset() {
+  const model = settingsField('settingsModelName');
+  model.value = settingsField('settingsModelChoice').value;
+  model.hidden = Boolean(model.value);
+  if (!model.hidden) model.focus();
+}
+function renderModelProviders(url, model) {
+  const choices = settingsField('settingsProviders');
+  choices.replaceChildren(...modelProviders.map(provider => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'provider-button';
+    button.append(...providerLabel(provider));
+    button.onclick = () => {
+      if (settingsField('settingsModelURL').value !== provider.url) {
+        settingsField('settingsModelKey').value = '';
+        settingsField('settingsModelKey').placeholder = '输入该供应商的 API Key';
+      }
+      settingsField('settingsModelURL').value = provider.url;
+      showModelProvider(provider, provider.models[0] || '');
+      toggleModelProviders(false);
+      settingsField('settingsProviderButton').focus();
+    };
+    return button;
+  }));
+  choices.onkeydown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleModelProviders(false);
+      settingsField('settingsProviderButton').focus();
+    }
+  };
+  const provider = modelProviders.find(item => item.url && item.url === url.replace(/\/$/, ''));
+  showModelProvider(provider || modelProviders.at(-1), model);
+  toggleModelProviders(false);
+}
+async function openLocalSettings() {
+  const dialog = settingsField('localSettings');
+  if (!dialog.open) dialog.showModal();
+  const status = settingsField('settingsResult');
+  status.textContent = '';
+  try {
+    const values = await api('/api/local-settings');
+    settingsField('settingsDB').value = values.duckdb_path;
+    settingsField('settingsIwaEndpoint').value = values.iwa_endpoint;
+    settingsField('settingsModelURL').value = values.model_url;
+    settingsField('settingsModelName').value = values.model_name;
+    renderModelProviders(values.model_url, values.model_name);
+    for (const [id, saved, label] of [
+      ['settingsIwaKey', values.has_iwa_key, '伊瓦数据 Key'],
+      ['settingsModelKey', values.has_model_key, '模型 API Key']
+    ]) {
+      settingsField(id).value = '';
+      settingsField(id).placeholder = saved ? '已配置，留空保留' : label;
+    }
+  } catch (error) { status.textContent = error.message; }
+}
+async function chooseDuckDB() {
+  if (!window.miniPTrade) {
+    settingsField('settingsResult').textContent = '请填写 DuckDB 在本机的完整路径。';
+    return;
+  }
+  const selected = await window.miniPTrade.chooseDuckDB();
+  if (selected) settingsField('settingsDB').value = selected;
+}
+async function runLocalSetting(action) {
+  const status = settingsField('settingsResult');
+  const dialog = settingsField('localSettings');
+  const buttons = [...dialog.querySelectorAll('button')];
+  const post = (path, body) => api(path, {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+  });
+  const value = id => settingsField(id).value;
+  const data = {duckdb_path:value('settingsDB'),
+                iwa_key:value('settingsIwaKey'), iwa_endpoint:value('settingsIwaEndpoint')};
+  const model = {model_url:value('settingsModelURL'), model_name:value('settingsModelName'),
+                 model_key:value('settingsModelKey')};
+  const resultList = settingsField('modelBatchResults');
+  if (action.includes('model')) resultList.replaceChildren();
+  buttons.forEach(button => button.disabled = true);
+  status.textContent = '处理中…';
+  try {
+    if (action === 'download') {
+      await post('/api/local-settings/save-iwa', data);
+      const start = new Date();
+      start.setDate(start.getDate() - 30);
+      const result = await post('/api/data/download', {start_date:start.toISOString().slice(0,10)});
+      const errors = [...(result.daily?.errors || []), ...(result.adj_factor?.errors || [])];
+      status.textContent = `日线 ${result.daily?.rows_synced || 0} 行，复权因子 ${result.adj_factor?.rows_synced || 0} 行`
+        + (errors.length ? '。部分下载失败：' + errors.join('；') : '');
+    } else if (action === 'model-batch') {
+      const provider = modelProviders.find(entry => entry.url === model.model_url.trim().replace(/\/$/, ''));
+      const models = [...new Set([model.model_name, ...(provider?.models || [])].filter(Boolean))];
+      const result = await post('/api/local-settings/model-batch', {...model, models});
+      for (const item of result.results) {
+        const row = document.createElement('li');
+        row.textContent = item.ok ? item.model + ' · 可用' : item.model + ' · ' + item.message;
+        resultList.append(row);
+      }
+      status.textContent = `已验证 ${result.results.length} 个模型，${result.results.filter(item => item.ok).length} 个可用。`;
+      await refreshChatModels();
+    } else {
+      const result = await post('/api/local-settings/' + action,
+        action.includes('model') ? model : data);
+      status.textContent = result.message;
+      if (action === 'save-model') await refreshChatModels();
+    }
+  } catch (error) { status.textContent = error.message; }
+  finally { buttons.forEach(button => button.disabled = false); }
+}
+function setBadge(ok) {
+  const dot = document.getElementById('connDot');
+  const txt = document.getElementById('connText');
+  const sb = document.getElementById('statusbarConn');
+  dot.className = 'dot ' + (ok ? 'ok' : 'err');
+  txt.textContent = ok ? '后端已连接' : '后端未连接';
+  if (sb) sb.textContent = ok ? '后端已连接' : '后端未连接';
+}
+
+// 时钟
+function startClock() {
+  const el = document.getElementById('clock');
+  const tick = () => {
+    const d = new Date();
+    const pad = n => String(n).padStart(2,'0');
+    el.textContent = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  };
+  tick(); setInterval(tick, 1000);
+}
+startClock();
+
+// 读取 CSS 变量(主题感知)
+function cv(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function hexToRgba(hex, a){
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex||'');
+  if(!m) return 'rgba(224,90,90,'+a+')';
+  return 'rgba('+parseInt(m[1],16)+','+parseInt(m[2],16)+','+parseInt(m[3],16)+','+a+')';
+}
+let lastResultData = null; // 缓存最近一次回测结果, 供主题切换重绘
+
+// 主题皮肤切换 (依瓦AI风格, 持久化到 localStorage)
+function applyTheme(t) {
+  if (!t) t = 'ptrade';
+  document.documentElement.setAttribute('data-theme', t);
+  try { localStorage.setItem('mp_theme', t); } catch(e){}
+  const sel = document.getElementById('themeSel');
+  if (sel) sel.value = t;
+  // 重绘图表以匹配新主题配色
+  if (lastResultData) {
+    try { renderPTradeCharts(lastResultData); } catch(e){}
+  }
+}
+(function initTheme(){
+  let t = 'light';
+  try { t = localStorage.getItem('mp_theme') || 'light'; } catch(e){}
+  applyTheme(t);
+})();
+
+async function loadStrategies() {
+  try {
+    const d = await api('/api/strategies');
+    const list = document.getElementById('strategyList');
+    list.innerHTML = '';
+    d.strategies.forEach(s => {
+      const item = document.createElement('div');
+      item.className = 'strategy-item';
+      item.textContent = s.name;
+      item.dataset.name = s.name;
+      item.addEventListener('click', () => selectStrategy(s.name));
+      list.appendChild(item);
+    });
+    if (d.strategies.length) selectStrategy(d.strategies[0].name);
+  } catch(e) { showErr('加载策略失败: '+e.message); }
+}
+
+// 选中策略: 高亮 + 加载代码 + 记录当前策略名
+function selectStrategy(name) {
+  document.querySelectorAll('#strategyList .strategy-item').forEach(it => {
+    it.classList.toggle('active', it.dataset.name === name);
+  });
+  currentStrategy = name;
+  const nm = document.getElementById('edStrategyName');
+  if (nm) nm.textContent = name;
+  const sc = document.getElementById('rhScope');
+  if (sc) sc.textContent = name;
+  termLog('打开策略: ' + name);
+  loadCode(name);
+}
+
+// 字体大小调整
+function changeFontSize(v) {
+  if (editor) editor.updateOptions({ fontSize: parseInt(v) });
+}
+
+function selectedStrategy() {
+  return currentStrategy;
+}
+// ---- Monaco 编辑器 ----
+let editor = null;
+let currentStrategy = null;
+let ptradeCompletions = [];
+
+function initMonaco() {
+  require(['vs/editor/editor.main'], function() {
+    editor = monaco.editor.create(document.getElementById('monacoEditor'), {
+      value: '# 选择左侧策略查看/编辑代码',
+      language: 'python',
+      theme: 'vs-dark',
+      fontSize: 12,
+      minimap: { enabled: false },
+      automaticLayout: true,
+      scrollBeyondLastLine: false,
+      tabSize: 4
+    });
+    // 从后端拉取 PTrade API 补全
+    fetch('/api/editor/completions').then(r => r.json()).then(list => {
+      ptradeCompletions = list;
+      registerCompletion();
+    }).catch(() => {});
+    // 编辑状态变化时启用保存按钮
+    editor.onDidChangeModelContent(() => {
+      document.getElementById('saveBtn').disabled = false;
+    });
+    document.getElementById('saveBtn').disabled = true;
+  });
+}
+
+function registerCompletion() {
+  monaco.languages.registerCompletionItemProvider('python', {
+    triggerCharacters: ['.'],
+    provideCompletionItems: function(model, position) {
+      const word = model.getWordUntilPosition(position);
+      const range = {
+        startLineNumber: position.lineNumber,
+        endLineNumber: position.lineNumber,
+        startColumn: word.startColumn,
+        endColumn: word.endColumn
+      };
+      return {
+        suggestions: ptradeCompletions.map(c => ({
+          label: c.label,
+          kind: monaco.languages.CompletionItemKind.Function,
+          insertText: c.insertText,
+          detail: c.detail,
+          range: range
+        }))
+      };
+    }
+  });
+}
+
+async function loadCode(name) {
+  try {
+    const d = await api('/api/strategies/'+name);
+    if (currentStrategy !== d.name) document.getElementById("optParameters").value = "";
+    currentStrategy = d.name;
+    if (editor) {
+      editor.setValue(d.code || '');
+      document.getElementById('saveBtn').disabled = true;
+      document.getElementById('editorStatus').textContent = '正在编辑: ' + d.name;
+    }
+  } catch(e) { if (editor) editor.setValue('读取失败'); }
+}
+
+async function saveCode() {
+  if (!currentStrategy || !editor) return;
+  const code = editor.getValue();
+  const st = document.getElementById('editorStatus');
+  st.textContent = '保存中...';
+  try {
+    const d = await api('/api/strategies/'+currentStrategy, { method:'PUT', body: JSON.stringify({ code }), headers:{'Content-Type':'application/json'} });
+    st.textContent = '✅ 已保存: ' + d.name;
+    document.getElementById('saveBtn').disabled = true;
+  } catch(e) {
+    st.textContent = '❌ 保存失败: ' + e.message;
+  }
+}
+
+initMonaco();
+
+// ---- 回测 ----
+async function runBacktest() {
+  const btn = document.getElementById('runBtn');
+  const status = document.getElementById('status');
+  const errBox = document.getElementById('errorBox');
+  errBox.classList.add('hidden');
+  const name = selectedStrategy();
+  if (!name) return;
+  if (!(await confirmStrategyExecution(name))) return;
+  // 未保存修改检测: 回测跑的是磁盘文件, 编辑器改动必须先保存
+  const saveBtn = document.getElementById('saveBtn');
+  if (saveBtn && !saveBtn.disabled) {
+    errBox.textContent = '编辑器有未保存的修改，回测运行的是磁盘上的旧代码。请先点「💾 保存」再运行';
+    errBox.classList.remove('hidden');
+    termLog('回测中止: 代码有未保存修改, 请先保存', 'warn');
+    return;
+  }
+  btn.disabled = true; btn.textContent = '回测中...';
+  document.getElementById('demoResultNote').classList.add('hidden');
+  status.textContent = '正在加载数据并回测...';
+  // 运行新回测自动清理之前的日志
+  document.getElementById('termBody').innerHTML = '';
+  document.getElementById('termErrBody').innerHTML = '';
+  document.getElementById('termErrBody').textContent = '暂无报错';
+  lastRunLogTail = '';
+  termLog('开始回测: ' + name + ' (' + document.getElementById('startDate').value + '~' + document.getElementById('endDate').value + ', ' + (document.getElementById('frequency').value||'1d') + ')');
+  // 异步回测: 提交任务后轮询进度, 避免长回测阻塞界面
+  api('/api/backtest/async/run', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      strategy: name,
+      start_date: document.getElementById('startDate').value,
+      end_date: document.getElementById('endDate').value,
+      capital: parseFloat(document.getElementById('capital').value) || 100000,
+      frequency: document.getElementById('frequency').value || '1d',
+      benchmark: (document.getElementById('benchmark')||{}).value || '000300.SS',
+      strict_mode: !!(document.getElementById('strictMode')||{}).checked,
+    })
+  }).then(d => {
+    termLog('回测任务已提交: ' + name);
+    const tid = d.task_id;
+    let pollFailCount = 0;
+    const poll = setInterval(async () => {
+      try {
+        const st = await api('/api/backtest/async/'+tid+'/status');
+        const pw = document.getElementById('btProgressWrap');
+        const pb = document.getElementById('btProgressBar');
+        const pp = document.getElementById('btProgressPct');
+        if (st.progress != null && pw && pb && pp) {
+          const v = Math.max(0, Math.min(100, Math.round(st.progress)));
+          pb.style.width = v + '%';
+          pw.classList.remove('hidden'); pp.classList.remove('hidden');
+          pp.textContent = v + '%';
+        }
+        if (st.status === 'done') {
+          clearInterval(poll);
+          pollFailCount = 0;
+          if (pw) pw.classList.add('hidden'); if (pp) pp.classList.add('hidden');
+          const res = await api('/api/backtest/async/'+tid+'/result');
+          const payload = res.result !== undefined ? res.result : res;
+          currentResult = payload;
+          try { renderResult(payload); }
+          catch(rerr) {
+            termLog('⚠ 结果渲染异常: ' + rerr.message + ' (回测数据已成功, 指标区正常)', 'err');
+            console.error('renderResult error:', rerr);
+          }
+          loadHistory();
+          const m = payload.metrics || {};
+          termLog('回测完成: 收益 '+(m.total_return_pct??'-')+'%, '+(payload.trades?payload.trades.length:'?')+' 笔, 耗时 '+(payload.elapsed_sec||'?')+'s');
+          status.textContent = '完成，耗时 '+(payload.elapsed_sec||'?')+'s';
+          btn.disabled = false; btn.textContent = '▶ 运行';
+        } else if (st.status === 'error' || st.status === 'failed') {
+          clearInterval(poll);
+          if (pw) pw.classList.add('hidden'); if (pp) pp.classList.add('hidden');
+          errBox.textContent = '回测失败: '+(st.error||'未知错误');
+          errBox.classList.remove('hidden');
+          termLog('回测失败: '+(st.error||'未知错误'), 'err');
+          status.textContent = '失败';
+          btn.disabled = false; btn.textContent = '▶ 运行';
+        } else {
+          status.textContent = st.progress != null ? '回测中... '+Math.round(st.progress)+'%' : '回测中... ('+st.status+'，请耐心等待，长回测需数分钟)';
+        }
+      } catch(e) {
+        // 轮询单次失败不终止(网络抖动), 连续 5 次才放弃
+        pollFailCount = (pollFailCount||0) + 1;
+        if (pollFailCount >= 5) {
+          clearInterval(poll);
+          errBox.textContent = '轮询失败(连续'+pollFailCount+'次): '+e.message;
+          errBox.classList.remove('hidden');
+          btn.disabled = false; btn.textContent = '▶ 运行';
+        } else {
+          status.textContent = '轮询重试 '+pollFailCount+'/5...';
+        }
+      }
+    }, 3000);
+  }).catch(e => {
+    errBox.textContent = '回测启动失败: '+e.message;
+    errBox.classList.remove('hidden');
+    status.textContent = '失败';
+    btn.disabled = false; btn.textContent = '▶ 运行回测';
+  });
+}
+
+async function runDemoBacktest(button) {
+  button.disabled = true;
+  const status = document.getElementById('settingsResult');
+  status.textContent = '正在准备真实行情并运行示例…';
+  try {
+    const result = await api('/api/backtest/demo', {method:'POST'});
+    renderResult(result);
+    document.getElementById('demoResultNote').classList.remove('hidden');
+    document.getElementById('demoResultNote').textContent =
+      '示例回测 · 所选 DuckDB 的真实日线';
+    status.textContent = '示例回测完成';
+    switchTab('result');
+    document.getElementById('localSettings').close();
+    termLog('示例回测完成：使用真实行情');
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderResult(d) {
+  lastResultData = d; // 缓存供主题切换重绘
+  const context = document.getElementById('resultContext');
+  const range = d.start_date && d.end_date ? d.start_date + ' 至 ' + d.end_date : '';
+  context.textContent = [d.strategy, range, d.frequency, d.market_source].filter(Boolean).join(' · ');
+  context.classList.toggle('hidden', !context.textContent);
+  const m = d.metrics || {};
+  const fmt = (v, dg=2) => v==null||v===undefined ? '-' : Number(v).toFixed(dg);
+  const pct = v => { if(v==null||v===undefined||v==='')return '-'; const n=typeof v==='string'?parseFloat(v):v; return (n>=0?'+':'')+n.toFixed(2)+'%'; };
+  const cls = v => (parseFloat(v)||0) >= 0 ? 'up' : 'down';
+  // ---- PTrade 风格指标区: 第一行 6 大指标 ----
+  const row1 = [
+    ['策略收益', pct(m.total_return), cls(m.total_return)],
+    ['最大回撤', m.max_drawdown == null ? '-' : pct(-Math.abs(m.max_drawdown)), 'down'],
+    ['基准收益', pct(m.benchmark_return), cls(m.benchmark_return)],
+    ['Alpha比率', fmt(m.alpha), (m.alpha||0)>=0?'up':'down'],
+    ['Beta比率', fmt(m.beta), 'neutral'],
+    ['夏普比率', fmt(m.sharpe), 'neutral'],
+  ];
+  const row2 = [
+    ['索提诺比率', fmt(m.sortino), 'neutral'],
+    ['策略年化', pct(m.annual_return), cls(m.annual_return)],
+    ['基准年化', pct(m.benchmark_annual), cls(m.benchmark_annual)],
+    ['超额收益', pct(m.excess_return), cls(m.excess_return)],
+    ['年化超额', pct(m.annual_excess), cls(m.annual_excess)],
+    ['日胜率', pct(m.day_win_rate), 'neutral'],
+  ];
+  const cell = ([k,v,c]) => `<div class="pt-cell"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`;
+  document.getElementById('metrics').innerHTML =
+    `<div class="pt-row1">${row1.map(cell).join('')}</div>` +
+    `<details class="result-more"><summary>更多绩效指标</summary><div class="pt-row2">${row2.map(cell).join('')}</div>` +
+    `<div class="pt-sub">` +
+      `<div class="s">胜率<b>${pct(m.win_rate)}</b></div>` +
+      `<div class="s">盈亏比<b>${m.pl_ratio!=null?('1:'+m.pl_ratio.toFixed(2)):'-'}</b></div>` +
+      `<div class="s">盈利次数<b>${m.n_win??'-'}</b></div>` +
+      `<div class="s">亏损次数<b>${m.n_loss??'-'}</b></div>` +
+      `<div class="s">信息比率<b>${fmt(m.info_ratio)}</b></div>` +
+      `<div class="s">平均持仓<b>${m.avg_hold_days!=null?m.avg_hold_days+'天':'-'}</b></div>` +
+    `</div></details>`;
+  // ---- 五联动子图 (对齐 PTrade 回测详情图表区) ----
+  renderPTradeCharts(d);
+  // ---- 明细区 (每日持仓 + 交易详情) ----
+  currentDetail = d;
+  detailExpanded = false;
+  document.getElementById('expandAllBtn').textContent = '全部展开';
+  renderDetailPanel();
+  // 诊断条 (0成交/低成交归因)
+  lastDiagnosisText = '';
+  const diag = d.diagnosis;
+  const diagEl = document.getElementById('diagBar');
+  if (diag && diag.title) {
+    lastDiagnosisText = diag.title + ': ' + (diag.detail||'');
+    const sug = (diag.suggestions||[]).map(s=>'<div style="margin-top:2px">· '+s+'</div>').join('');
+    diagEl.innerHTML = '<div class="diag-' + (diag.level||'info') + '"><b>' + diag.title + '</b><br>' +
+      (diag.detail||'') + sug +
+      '<div style="margin-top:4px"><button class="mini-btn" onclick="aiAnalyzeBacktest()">🤖 让AI分析并给出修改方案</button></div></div>';
+    diagEl.style.display = 'block';
+  } else {
+    diagEl.style.display = 'none';
+    diagEl.innerHTML = '';
+  }
+  loadHistory();
+}
+
+// AI 分析本次回测 (把日志尾部+诊断+代码发给AI)
+async function aiAnalyzeBacktest() {
+  switchTab('ai');
+  document.getElementById('aiPrompt').value = '分析上面这次回测为什么' +
+    (currentDetail && currentDetail.trades && currentDetail.trades.length ? '交易笔数少/收益不理想' : '没有任何交易') +
+    '，并直接给出修改后的完整策略代码';
+  setAiMode('edit');
+  aiChat();
+}
+
+// ---- 详情区双tab切换 ----
+function switchDetailTab(t) {
+  document.getElementById('dttab-holdings').classList.toggle('active', t==='holdings');
+  document.getElementById('dttab-trades').classList.toggle('active', t==='trades');
+  detailTab = t;
+  renderDetailPanel();
+}
+
+// ---- 每日持仓/交易折叠面板 ----
+function renderDetailPanel() {
+  const d = currentDetail;
+  if (!d) return;
+  const panel = document.getElementById('detailPanel');
+  const summary = document.getElementById('detailSummary');
+  if (detailTab === 'holdings') {
+    const dd = d.daily_details || [];
+    const withPos = dd.filter(x => (x.holdings||[]).length > 0);
+    summary.textContent = `共 ${dd.length} 个交易日, 其中 ${withPos.length} 天有持仓。点击日期展开当日持仓明细`;
+    // 默认显示最近一天
+    const lastWithPos = [...dd].reverse().find(x => (x.holdings||[]).length > 0);
+    panel.innerHTML = dd.slice().reverse().map(day => {
+      const hs = day.holdings || [];
+      const sumMv = hs.reduce((s,h)=>s+h.mv,0);
+      const sumPnl = hs.reduce((s,h)=>s+h.pnl,0);
+      const open = day === lastWithPos ? ' open' : '';
+      return `<div class="dt-date-row" onclick="this.nextElementSibling.classList.toggle('open')">
+        <span class="arrow">▶</span><b>${day.date}</b>
+        <span class="cnt">(${hs.length}持仓)</span>
+        <div class="sums"><span>净值 ${day.value.toLocaleString()}</span><span>市值 ${sumMv.toLocaleString(undefined,{maximumFractionDigits:0})}</span><span class="${sumPnl>=0?'up':'down'}">浮动盈亏 ${sumPnl.toLocaleString(undefined,{maximumFractionDigits:0})}</span></div>
+      </div>
+      <div class="dt-children${open}">${hs.length ? `<table>
+        <tr><th>代码</th><th>数量</th><th>最新价</th><th>持仓成本</th><th>市值</th><th>浮动盈亏</th></tr>
+        ${hs.map(h => `<tr><td>${h.code}</td><td>${h.amount}</td><td>${h.price}</td><td>${h.cost}</td><td>${h.mv.toLocaleString()}</td><td class="${h.pnl>=0?'up':'down'}">${h.pnl.toLocaleString()}</td></tr>`).join('')}
+      </table>` : '<div style="color:var(--text-faint);padding:4px">空仓</div>'}</div>`;
+    }).join('');
+  } else {
+    const trades = d.trades || [];
+    const totalFee = trades.reduce((s,t)=>s+(t.fee_total||0),0);
+    const closedPnl = trades.filter(t=>t.amount<0).reduce((s,t)=>s+(t.pnl||0),0);
+    summary.textContent = `共 ${trades.length} 笔交易, 总费用 ${totalFee.toLocaleString(undefined,{maximumFractionDigits:0})}, 平仓累计盈亏 ${closedPnl.toLocaleString(undefined,{maximumFractionDigits:0})}`;
+    // 按日期分组
+    const byDate = {};
+    trades.forEach(t => { const k = (t.dt||'').slice(0,10); (byDate[k] = byDate[k] || []).push(t); });
+    const dates = Object.keys(byDate).sort().reverse();
+    panel.innerHTML = dates.map(k => {
+      const arr = byDate[k];
+      const dayPnl = arr.reduce((s,t)=>s+(t.amount<0?(t.pnl||0):0),0);
+      return `<div class="dt-date-row" onclick="this.nextElementSibling.classList.toggle('open')">
+        <span class="arrow">▶</span><b>${k}</b>
+        <span class="cnt">(${arr.length}交易)</span>
+        <div class="sums"><span class="${dayPnl>=0?'up':'down'}">平仓盈亏 ${dayPnl.toLocaleString(undefined,{maximumFractionDigits:0})}</span></div>
+      </div>
+      <div class="dt-children"><table>
+        <tr><th>时间</th><th>代码</th><th>买/卖</th><th>开/平</th><th>数量</th><th>成交价</th><th>总费用</th><th>平仓盈亏</th><th>持有天数</th></tr>
+        ${arr.map(t => `<tr>
+          <td>${(t.dt||'').slice(11)}</td><td>${t.stock}</td>
+          <td class="${t.amount>0?'up':'down'}">${t.amount>0?'买':'卖'}</td>
+          <td>${t.open_close||''}</td>
+          <td>${Math.abs(t.amount)}</td><td>${fmt(t.price)}</td>
+          <td>${fmt(t.fee_total)}</td>
+          <td class="${(t.pnl||0)>=0?'up':'down'}">${t.amount<0?fmt(t.pnl):'-'}</td>
+          <td>${t.hold_days!=null?t.hold_days+'天':'-'}</td>
+        </tr>`).join('')}
+      </table></div>`;
+    }).join('');
+  }
+}
+
+// ---- 全部展开/收起 ----
+function toggleExpandAll() {
+  detailExpanded = !detailExpanded;
+  document.querySelectorAll('#detailPanel .dt-children').forEach(x => x.classList.toggle('open', detailExpanded));
+  document.getElementById('expandAllBtn').textContent = detailExpanded ? '全部收起' : '全部展开';
+}
+
+// ---- 导出当前明细 CSV ----
+function exportDetailCSV() {
+  const d = currentDetail;
+  if (!d) return;
+  let rows;
+  if (detailTab === 'holdings') {
+    rows = [['日期','代码','数量','最新价','持仓成本','市值','浮动盈亏']];
+    (d.daily_details||[]).forEach(day => (day.holdings||[]).forEach(h =>
+      rows.push([day.date, h.code, h.amount, h.price, h.cost, h.mv, h.pnl])));
+  } else {
+    rows = [['时间','代码','方向','开平','数量','成交价','佣金','总费用','平仓盈亏','持有天数']];
+    (d.trades||[]).forEach(t => rows.push([t.dt, t.stock, t.amount>0?'买':'卖', t.open_close||'',
+      Math.abs(t.amount), t.price, t.commission, t.fee_total, t.amount<0?(t.pnl||0):'', t.hold_days??'']));
+  }
+  const csv = '\ufeff' + rows.map(r => r.join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
+  a.download = (d.strategy||'backtest') + '_' + detailTab + '.csv';
+  a.click();
+  termLog('已导出 ' + detailTab + ' CSV (' + (rows.length-1) + ' 行)');
+}
+
+// ---- PTrade 风格五联动子图 ----
+function renderPTradeCharts(d) {
+  const el = document.getElementById('chart');
+  el.classList.remove('hidden');
+  // 容器曾被 innerHTML 覆写(无canvas)或实例已释放 → 重建实例, 否则 setOption 内部会抛 scale 错误
+  if (!chart || chart.isDisposed() || el.getElementsByTagName('canvas').length === 0) {
+    if (chart) { try { chart.dispose(); } catch(e) {} }
+    chart = echarts.init(el);
+  }
+  const dv = d.daily_values || [];
+  if (!dv.length) { try { chart.clear(); } catch(e) {} return; }
+  const dates = dv.map(x=>x.date);
+  const init = d.initial_capital || 1;
+  const stratPct = dv.map(x => (x.value/init - 1) * 100);
+  const bs = d.benchmark_series || [];
+  // 基准对齐到相同日期轴
+  const bMap = {}; bs.forEach(x => bMap[x.date] = x.close);
+  const b0 = bs.length ? bs[0].close : null;
+  const benchPct = dates.map(dt => (bMap[dt]!=null && b0) ? (bMap[dt]/b0-1)*100 : null);
+  const dd = d.daily_details || [];
+  const ddMap = {}; dd.forEach(x => ddMap[x.date] = x);
+  const dayPnl = dates.map(dt => ddMap[dt] ? ddMap[dt].day_pnl : null);
+  const buyAmt = dates.map(dt => ddMap[dt] ? ddMap[dt].buy_amt : null);
+  const sellAmt = dates.map(dt => ddMap[dt] ? -ddMap[dt].sell_amt : null);
+  const mv = dates.map(dt => ddMap[dt] ? ddMap[dt].mv : null);
+  chart.setOption({
+    backgroundColor:'transparent',
+    tooltip:{trigger:'axis', axisPointer:{type:'cross'}},
+    axisPointer:{link:[{xAxisIndex:'all'}]},
+    toolbox:{right:10, feature:{dataZoom:{yAxisIndex:'none'}}},
+    grid:Array.from({length:5},(_,i)=>({left:56,right:56,top:10+i*55,height:80})),
+    // xAxis/yAxis 数量必须等于 grid 数量(5个, gridIndex 0-4), 不能按 dates 条数生成
+    xAxis: Array.from({length:5},(_,i) => ({
+      type:'category', gridIndex:i, data:dates,
+      axisLabel:{color:cv('--text-dim'), fontSize:10, show:i===4},
+      axisTick:{show:false}, axisLine:{lineStyle:{color:cv('--border-light')}},
+    })),
+    yAxis:[
+      {type:'value', gridIndex:0, scale:true, axisLabel:{color:cv('--text-dim'), formatter:'{value}%'}, splitLine:{lineStyle:{color:cv('--border')}}},
+      {type:'value', gridIndex:1, scale:true, axisLabel:{color:cv('--text-dim'), formatter:'{value}%'}, splitLine:{show:false}},
+      {type:'value', gridIndex:2, axisLabel:{color:cv('--text-dim'), fontSize:10}, splitLine:{show:false}},
+      {type:'value', gridIndex:3, axisLabel:{color:cv('--text-dim'), fontSize:10}, splitLine:{show:false}},
+      {type:'value', gridIndex:4, axisLabel:{color:cv('--text-dim'), fontSize:10}, splitLine:{show:false}},
+    ],
+    dataZoom:[{type:'inside', xAxisIndex:[0,1,2,3,4]}],
+    series:[
+      { name:'策略收益', type:'line', xAxisIndex:0, yAxisIndex:0, data:stratPct, showSymbol:false, smooth:true,
+        lineStyle:{width:1.6, color:cv('--up')}, areaStyle:{color:hexToRgba(cv('--up'),.08)},
+      },
+      { name:'基准收益', type:'line', xAxisIndex:0, yAxisIndex:0, data:benchPct, showSymbol:false, smooth:true, lineStyle:{width:1.2, color:cv('--gold')} },
+      { name:'基准', type:'line', xAxisIndex:1, yAxisIndex:1, data:benchPct, showSymbol:false, smooth:true, lineStyle:{width:1.2, color:cv('--up')} },
+      { name:'每日盈亏', type:'bar', xAxisIndex:2, yAxisIndex:2, data:dayPnl,
+        itemStyle:{ color:p=>p.value>=0?cv('--up'):cv('--down') } },
+      { name:'单日买入', type:'bar', xAxisIndex:3, yAxisIndex:3, data:buyAmt, barWidth:'45%', itemStyle:{color:cv('--up')}, stack:'bs' },
+      { name:'单日卖出', type:'bar', xAxisIndex:3, yAxisIndex:3, data:sellAmt, barWidth:'45%', itemStyle:{color:cv('--down')}, stack:'bs' },
+      { name:'持仓市值', type:'bar', xAxisIndex:4, yAxisIndex:4, data:mv, itemStyle:{color:cv('--accent')} },
+    ],
+  }, true);
+  // 容器尺寸可能在隐藏tab/布局变化时变化, 下一帧强制 resize 保证铺满
+  requestAnimationFrame(() => { try { chart.resize(); } catch(e) {} });
+}
+</script><script>
+// 窗口尺寸变化时同步所有图表尺寸
+window.addEventListener('resize', () => {
+  [chart, compareChart].forEach(c => { try { c && c.resize(); } catch(e) {} });
+});
+
+// ---- 参数优化器 ----
+const reviewedStrategies = new Map();
+async function confirmStrategyExecution(name) {
+  const code = editor?.getValue();
+  if (code && reviewedStrategies.get(name) === code) return true;
+  const answer = await promptDialog(
+    '运行策略前，请确认已检查 ' + name + '。策略代码以当前用户权限执行。',
+    '', '输入「运行」确认');
+  if (answer?.trim() !== '运行') return false;
+  if (code) reviewedStrategies.set(name, code);
+  return true;
+}
+
+async function suggestOptimizeParameters() {
+  const name = selectedStrategy();
+  if (!name) return;
+  const status = document.getElementById('optStatus');
+  try {
+    const {parameters} = await api('/api/optimize/suggestions/' + encodeURIComponent(name));
+    if (selectedStrategy() !== name) return;
+    if (!Object.keys(parameters).length) {
+      status.textContent = '没有识别到可推荐的参数，可手动填写策略中已有的数字赋值。';
+      return;
+    }
+    document.getElementById('optParameters').value = Object.entries(parameters)
+      .map(([target, values]) => target + ' = ' + values.join(', ')).join('\n');
+    status.textContent = '已填入候选值，可修改后运行。';
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+function readOptimizeParameters() {
+  const parameters = {};
+  for (const line of document.getElementById('optParameters').value.split('\n')) {
+    if (!line.trim()) continue;
+    const match = /^\s*((?:g|context)\.\w+)\s*=\s*(.+)$/.exec(line);
+    if (!match || Object.hasOwn(parameters, match[1])) throw new Error('请按「g.参数名 = 数值, 数值」填写，每个参数一行');
+    const values = match[2].split(/[,，]/).map(item => item.trim());
+    if (values.some(value => !value || !Number.isFinite(Number(value)))) throw new Error('候选值必须是数字');
+    parameters[match[1]] = [...new Set(values.map(Number))];
+  }
+  return parameters;
+}
+
+async function runOptimize() {
+  const btn = document.getElementById('optBtn');
+  const status = document.getElementById('optStatus');
+  const errBox = document.getElementById('optError');
+  const resBox = document.getElementById('optResult');
+  errBox.classList.add('hidden'); resBox.innerHTML = '';
+  const name = selectedStrategy();
+  if (!name) return;
+  if (!(await confirmStrategyExecution(name))) return;
+  btn.disabled = true; btn.textContent = '优化中...';
+  status.textContent = '正在网格搜索参数组合（可能耗时较长）...';
+  try {
+    const d = await api('/api/optimize/run', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        strategy: name,
+        optimization_start: document.getElementById('optStart').value,
+        optimization_end: document.getElementById('optEnd').value,
+        holdout_start: document.getElementById('holdStart').value,
+        holdout_end: document.getElementById('holdEnd').value,
+        objective: document.getElementById('objective').value,
+        parameters: readOptimizeParameters(),
+        initial_capital: parseFloat(document.getElementById('optCapital').value) || 100000,
+      })
+    });
+    if (d.error || !d.n_combos) throw new Error(d.error || "没有可评估的参数组合");
+    renderOptimizeResult(d);
+    const apply = document.getElementById('applyOptimizedParams');
+    apply.onclick = () => applyOptimizedParameters(d, name, apply);
+    status.textContent = '完成，评估 '+d.n_combos+' 组参数，耗时 '+d.elapsed_sec+'s';
+  } catch(e) {
+    errBox.textContent = '优化失败: '+e.message;
+    errBox.classList.remove('hidden');
+    status.textContent = '失败';
+  } finally {
+    btn.disabled = false; btn.textContent = '🔍 运行参数优化';
+  }
+}
+
+function applyOptimizedParameters(result, strategy, button) {
+  const message = document.getElementById('optApplyStatus');
+  const model = editor?.getModel();
+  if (!model || selectedStrategy() !== strategy || currentStrategy !== strategy) {
+    message.textContent = '请先打开本次优化使用的策略。';
+    return;
+  }
+  const normalize = code => code.replace(/\r\n/g, '\n');
+  if (normalize(model.getValue()) !== normalize(result.source)) {
+    message.textContent = '策略代码已变更。请保存当前代码并重新优化后再应用。';
+    return;
+  }
+  editor.pushUndoStop();
+  editor.executeEdits('optimization', [{
+    range: model.getFullModelRange(),
+    text: result.optimized_source,
+  }]);
+  editor.pushUndoStop();
+  message.textContent = '已应用到编辑器：' + result.parameter_changes
+    .map(change => change.name + '：' + change.before + ' → ' + change.after)
+    .join('，') + '。可撤销，确认后请保存。';
+  button.disabled = true;
+  editor.focus();
+}
+
+function renderOptimizeResult(d) {
+  const fmt = (v, dg=2) => v==null ? '-' : Number(v).toFixed(dg);
+  const pct = v => { if(v==null||v==='')return '-'; const n=typeof v==='string'?parseFloat(v):v; return (n>=0?'+':'')+n.toFixed(2)+'%'; };
+  const bp = d.best_params || {};
+  const bm = d.best_metrics || {};
+  const h = d.holdout || {};
+  const hm = h.metrics || {};
+  const paramStr = Object.entries(bp).map(([k,v])=>`${k}=<b>${v}</b>`).join(' &nbsp; ');
+  document.getElementById('optResult').innerHTML = `
+    <div class="opt-result">
+      <div class="metric"><div class="k">最优参数</div><div class="v neutral" style="font-size:13px">${paramStr || '-'}</div></div>
+      <div class="metric"><div class="k">最优得分</div><div class="v neutral">${fmt(d.best_score)}</div></div>
+      <div class="metric"><div class="k">评估组合</div><div class="v neutral">${d.n_combos}</div></div>
+      <div class="metric"><div class="k">耗时</div><div class="v neutral">${d.elapsed_sec}s</div></div>
+    </div>
+    <button id="applyOptimizedParams" type="button" class="btn secondary" ${d.parameter_changes?.length ? '' : 'disabled'}>应用最优参数</button>
+    <p id="optApplyStatus" role="status">${d.parameter_changes?.length ? '' : '最优参数与当前策略默认值一致。'}</p>
+    <div class="section-title">最优参数在优化期的表现</div>
+    <div class="metrics" style="grid-template-columns:repeat(3,1fr)">
+      <div class="metric"><div class="k">总收益</div><div class="v ${(bm.total_return||0)>=0?'up':'down'}">${pct(bm.total_return)}</div></div>
+      <div class="metric"><div class="k">Sharpe</div><div class="v neutral">${fmt(bm.sharpe)}</div></div>
+      <div class="metric"><div class="k">回撤</div><div class="v down">${pct(bm.max_drawdown)}</div></div>
+    </div>
+    <div class="section-title">留存期验证 (walk-forward，检测过拟合)</div>
+    <div class="metrics" style="grid-template-columns:repeat(3,1fr)">
+      <div class="metric"><div class="k">总收益</div><div class="v ${(hm.total_return||0)>=0?'up':'down'}">${pct(hm.total_return)}</div></div>
+      <div class="metric"><div class="k">Sharpe</div><div class="v neutral">${fmt(hm.sharpe)}</div></div>
+      <div class="metric"><div class="k">回撤</div><div class="v down">${pct(hm.max_drawdown)}</div></div>
+    </div>
+    <div class="section-title">参数组合评分（Top 8）</div>
+    <table class="trades">
+      <tr><th>参数</th><th>得分</th></tr>
+      ${(d.trials||[]).slice(0,8).map(t=>`<tr><td>${Object.entries(t.params).map(([k,v])=>k+'='+v).join(', ')}</td><td>${fmt(t.score)}</td></tr>`).join('')}
+    </table>`;
+}
+
+// ---- 回测对比 ----
+function loadHistory() {
+  api('/api/history').then(d => {
+    historyCache = d.history || [];
+    renderHistoryTable();
+    renderCompareList();
+  }).catch(()=>{});
+}
+function renderHistoryTable() {
+  document.getElementById('historyTable').innerHTML = `
+    <tr><th>时间</th><th>策略</th><th>区间</th><th>资金</th><th>频率</th><th>策略收益</th><th>基准收益</th><th>Alpha</th><th>Beta</th><th>Sharpe</th><th>最大回撤</th><th>耗时</th><th>操作</th></tr>` +
+    historyCache.map(x => {
+      const m = x.metrics || {};
+      const cls = v => (parseFloat(v)||0) >= 0 ? 'up' : 'down';
+      return `<tr onclick="showHistoryDetail('${x.id||''}')" style="cursor:pointer">
+      <td>${x.ts}</td><td>${x.strategy}</td>
+      <td>${x.start_date} ~ ${x.end_date}</td>
+      <td>${x.capital}</td>
+      <td>${x.frequency||'1d'}</td>
+      <td class="${cls(m.total_return)}">${m.total_return!=null?(m.total_return>=0?'+':'')+m.total_return+'%':'-'}</td>
+      <td class="${cls(m.benchmark_return)}">${m.benchmark_return!=null?(m.benchmark_return>=0?'+':'')+m.benchmark_return+'%':'-'}</td>
+      <td>${m.alpha??'-'}</td>
+      <td>${m.beta??'-'}</td>
+      <td>${m.sharpe??'-'}</td>
+      <td class="down">${m.max_drawdown!=null?m.max_drawdown+'%':'-'}</td>
+      <td>${x.elapsed_sec}s</td>
+      <td><button class="mini-btn" onclick="event.stopPropagation();deleteHistory('${x.id||''}')">删除</button></td>
+    </tr>`;}).join('') || '<tr><td colspan="13" style="text-align:center;color:#94a3b8">暂无记录</td></tr>';
+}
+
+async function showHistoryDetail(hid) {
+  const entry = historyCache.find(item => item.id === hid);
+  if (!entry) return;
+  try {
+    const {result} = await api('/api/history/' + encodeURIComponent(hid));
+    if (document.getElementById('tab-history').classList.contains('hidden')) return;
+    switchTab('result');
+    document.getElementById('demoResultNote').classList.add('hidden');
+    if (result) {
+      renderResult(result);
+      return;
+    }
+    lastResultData = null;
+    currentDetail = null;
+    lastDiagnosisText = '';
+    const context = document.getElementById('resultContext');
+    context.textContent = [entry.strategy, entry.start_date + ' 至 ' + entry.end_date, entry.frequency].filter(Boolean).join(' · ');
+    context.classList.remove('hidden');
+    document.getElementById('diagBar').style.display = 'none';
+    document.getElementById('metrics').innerHTML = buildMetricsHtml(entry.metrics || {});
+    if (chart) chart.clear();
+    document.getElementById('chart').classList.add('hidden');
+    document.getElementById('detailSummary').textContent = '这条旧记录只保存了指标。重新跑一次回测即可保存曲线和明细。';
+    document.getElementById('detailPanel').innerHTML = '';
+    document.getElementById('tradesTable').innerHTML = '';
+  } catch (error) {
+    termLog('读取历史失败：' + error.message, 'error');
+  }
+}
+
+function buildMetricsHtml(m) {
+  const fmt = (v, dg=2) => v==null||v===undefined ? '-' : Number(v).toFixed(dg);
+  const pct = v => { if(v==null||v===undefined||v==='')return '-'; const n=typeof v==='string'?parseFloat(v):v; return (n>=0?'+':'')+n.toFixed(2)+'%'; };
+  const cls = v => (parseFloat(v)||0) >= 0 ? 'up' : 'down';
+  const row1 = [
+    ['策略收益', pct(m.total_return), cls(m.total_return)],
+    ['基准收益', pct(m.benchmark_return), cls(m.benchmark_return)],
+    ['Alpha比率', fmt(m.alpha), (m.alpha||0)>=0?'up':'down'],
+    ['Beta比率', fmt(m.beta), 'neutral'],
+    ['夏普比率', fmt(m.sharpe), 'neutral'],
+    ['索提诺比率', fmt(m.sortino), 'neutral'],
+  ];
+  const row2 = [
+    ['最大回撤', pct(-Math.abs(m.max_drawdown||0)), 'down'],
+    ['策略年化', pct(m.annual_return), cls(m.annual_return)],
+    ['基准年化', pct(m.benchmark_annual), cls(m.benchmark_annual)],
+    ['超额收益', pct(m.excess_return), cls(m.excess_return)],
+    ['年化超额', pct(m.annual_excess), cls(m.annual_excess)],
+    ['日胜率', pct(m.day_win_rate), 'neutral'],
+  ];
+  const cell = ([k,v,c]) => `<div class="pt-cell"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`;
+  return `<div class="pt-row1">${row1.map(cell).join('')}</div>` +
+    `<div class="pt-row2">${row2.map(cell).join('')}</div>` +
+    `<div class="pt-sub">` +
+      `<div class="s">胜率<b>${pct(m.win_rate)}</b></div>` +
+      `<div class="s">盈亏比<b>${m.pl_ratio!=null?('1:'+m.pl_ratio.toFixed(2)):'-'}</b></div>` +
+      `<div class="s">盈利次数<b>${m.n_win??'-'}</b></div>` +
+      `<div class="s">亏损次数<b>${m.n_loss??'-'}</b></div>` +
+      `<div class="s">信息比率<b>${fmt(m.info_ratio)}</b></div>` +
+      `<div class="s">平均持仓<b>${m.avg_hold_days!=null?m.avg_hold_days+'天':'-'}</b></div>` +
+    `</div>`;
+}
+
+async function deleteHistory(hid) {
+  if (!hid) { termLog('该记录无ID(旧记录), 无法删除', 'warn'); return; }
+  try {
+    await api('/api/history/'+hid, { method:'DELETE' });
+    termLog('已删除回测记录 ' + hid);
+    loadHistory();
+  } catch(e) { termLog('删除失败: '+e.message, 'err'); }
+}
+function renderCompareList() {
+  const div = document.getElementById('compareList');
+  if (!historyCache.length) { div.innerHTML = '<div style="color:#94a3b8">暂无回测记录，先运行回测</div>'; return; }
+  div.innerHTML = historyCache.map((x,i) => `<label style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+    <input type="checkbox" value="${i}" class="cmp"> ${x.strategy} ${x.start_date}~${x.end_date} (${x.metrics?.total_return_pct ?? '-'}%)
+  </label>`).join('');
+  document.querySelectorAll('.cmp').forEach(cb => cb.addEventListener('change', updateCompareBtn));
+  document.querySelectorAll('.change').forEach(cb => cb.addEventListener('change', updateCompareBtn));
+}
+function updateCompareBtn() {
+  const n = document.querySelectorAll('.cmp:checked').length;
+  document.getElementById('compareBtn').disabled = n < 2;
+}
+</script><script>
+// ---- 对比执行 ----
+async function runCompare() {
+  const selected = [...document.querySelectorAll('.cmp:checked')].map(cb=>parseInt(cb.value));
+  if (selected.length < 2) return;
+  const btn = document.getElementById('compareBtn');
+  btn.disabled = true; btn.textContent = '加载中...';
+  try {
+    // 重新跑选中的回测获取净值曲线
+    const series = [];
+    for (const idx of selected) {
+      const h = historyCache[idx];
+      const d = await api('/api/backtest/run', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ strategy: h.strategy, start_date: h.start_date, end_date: h.end_date, capital: h.capital })
+      });
+      series.push({ label: h.strategy+' '+h.start_date.slice(0,7), dv: d.daily_values, metrics: d.metrics });
+    }
+    renderCompare(series);
+  } catch(e) { alert('对比失败: '+e.message); }
+  finally { btn.disabled = false; btn.textContent = '📊 对比所选'; }
+}
+
+function renderCompare(series) {
+  if (!compareChart) compareChart = echarts.init(document.getElementById('compareChart'));
+  const PALETTE = ['#6366f1','#f87171','#34d399','#fbbf24','#22d3ee','#e879f9'];
+  const chartSeries = series.map((s,i) => {
+    const vals = s.dv.map(x=>x.value);
+    const init = vals[0] || 1;
+    return {
+      name: s.label, type:'line', showSymbol:false, lineStyle:{width:1.5, color:PALETTE[i%6]},
+      data: s.dv.map((x,j)=>[x.date, vals[j]/init])
+    };
+  });
+  compareChart.setOption({
+    backgroundColor:'transparent', tooltip:{trigger:'axis'},
+    legend:{top:0, textStyle:{color:'#94a3b8', fontSize:11}},
+    grid:{top:40,left:60,right:20,bottom:40},
+    xAxis:{type:'time', axisLabel:{color:'#94a3b8'}},
+    yAxis:{type:'value', scale:true, axisLabel:{color:'#94a3b8'}},
+    dataZoom:[{type:'inside'},{type:'slider'}],
+    series: chartSeries
+  });
+  // 指标对比表
+  const rows = series.map(s => `<tr>
+    <td>${s.label}</td>
+    <td>${(s.metrics?.total_return_pct??'-')}%</td>
+    <td>${s.metrics?.sharpe??'-'}</td>
+    <td>${s.metrics?.max_drawdown_pct??'-'}%</td>
+    <td>${s.metrics?.n_trades??'-'}</td>
+  </tr>`).join('');
+  document.getElementById('compareMetrics').innerHTML = `
+    <div class="section-title">指标对比</div>
+    <table class="trades"><tr><th>策略</th><th>总收益</th><th>Sharpe</th><th>回撤</th><th>交易数</th></tr>${rows}</table>`;
+}
+
+// ---- 标签切换 ----
+function switchTab(t) {
+  // 右侧 tabs 高亮
+  document.querySelectorAll('.rh-head .tab').forEach(x=>x.classList.remove('active'));
+  const btn = document.getElementById('tabbtn-'+t);
+  if (btn) btn.classList.add('active');
+  // 切换内容区
+  ['result','optimizer','compare','history','ai','convert','data'].forEach(id => {
+    document.getElementById('tab-'+id).classList.toggle('hidden', id!==t);
+  });
+  if (t==='history') loadHistory();
+  if (t==='data') showDataTarget();
+  // tab 显示后容器尺寸才确定, 下一帧同步图表尺寸
+  if (t==='result') requestAnimationFrame(() => { try { chart && chart.resize(); } catch(e) {} });
+  if (t==='compare') requestAnimationFrame(() => { try { compareChart && compareChart.resize(); } catch(e) {} });
+}
+
+// ---- 数据下载 (方案A: 伊瓦云 → 本地引擎) ----
+async function showDataTarget() {
+  const info = document.getElementById('dataInfo');
+  try {
+    const settings = await api('/api/local-settings');
+    info.textContent = settings.duckdb_path
+      ? '回测与下载共用：' + settings.duckdb_path + '。点击「刷新覆盖统计」查看日期和行数。'
+      : '请先在设置中选择 DuckDB。';
+  } catch (error) {
+    info.textContent = '读取数据设置失败：' + error.message;
+  }
+}
+
+async function refreshDataStatus() {
+  const info = document.getElementById('dataInfo');
+  info.textContent = '加载中...';
+  try {
+    const d = await api('/api/data/status');
+    const dl = d.daily;
+    const adj = d.adj_factor;
+    const escapePath = path => String(path || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+    let html = `回测与下载共用：<code>${escapePath(d.backtest_db_path)}</code><br>`;
+    if (d.error) {
+      info.textContent = '数据库读取失败：' + d.error;
+      return;
+    }
+    if (dl) {
+      html += `📈 日线: ${dl.rows.toLocaleString()} 行 | ${dl.min_date||'?'} ~ ${dl.max_date||'?'} | ${dl.stocks} 只股票<br>`;
+    } else {
+      html += '📈 日线: 暂无数据（请下载）<br>';
+    }
+    if (adj && d.adj_factor && d.adj_factor.rows) {
+      html += `🔄 复权因子: ${d.adj_factor.rows.toLocaleString()} 行 | ${d.adj_factor.min_date||'?'} ~ ${d.adj_factor.max_date||'?'}`;
+    } else {
+      html += '🔄 复权因子: 暂无数据';
+    }
+    info.innerHTML = html;
+  } catch(e) {
+    info.textContent = '状态查询失败: ' + e.message;
+  }
+}
+
+async function runDataDownload() {
+  const st = document.getElementById('dataStatus');
+  const btn = event.target;
+  const body = {
+    start_date: document.getElementById('dataStart').value,
+    end_date: document.getElementById('dataEnd').value,
+    daily: document.getElementById('dataDaily').checked,
+    adj: document.getElementById('dataAdj').checked,
+    minute: document.getElementById('dataMinute').value,
+    codes: document.getElementById('dataMinute').value ? document.getElementById('dataCodes').value.trim() : '',
+  };
+  if (!body.daily && !body.adj && !body.minute) {
+    st.textContent = '请选择要下载的数据。';
+    return;
+  }
+  if (body.minute && (!body.codes || !body.start_date || !body.end_date)) {
+    st.textContent = '分钟下载需要股票代码、起始日期和结束日期。';
+    return;
+  }
+  st.textContent = '正在下载并更新数据库，完成后可运行回测。';
+  if (btn) { btn.disabled = true; }
+  try {
+    const d = await api('/api/data/download', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const errors = [...(d.daily?.errors || []), ...(d.adj_factor?.errors || [])];
+    let msg = errors.length ? '部分区间下载失败' : '下载完成';
+    if (d.minute_rows != null) msg += ` | 分钟 +${d.minute_rows.toLocaleString()} 行`;
+    if (d.daily) msg += ` | 日线 +${(d.daily.rows_synced||0).toLocaleString()} 行`;
+    if (d.adj_factor) msg += ` | 复权 +${(d.adj_factor.rows_synced||0).toLocaleString()} 行`;
+    st.textContent = errors.length ? msg + '。' + errors.join('；') : msg;
+    await refreshDataStatus();
+  } catch (e) {
+    st.textContent = '下载失败: ' + e.message;
+  } finally {
+    if (btn) { btn.disabled = false; }
+  }
+}
+
+// 终端日志输出 (PTrade风格: 日志/报错 双tab)
+let termTab = 'log';
+function switchTermTab(t) {
+  termTab = t;
+  document.getElementById('termtab-log').classList.toggle('active', t==='log');
+  document.getElementById('termtab-err').classList.toggle('active', t==='err');
+  document.getElementById('termBody').classList.toggle('hidden', t!=='log');
+  document.getElementById('termErrBody').classList.toggle('hidden', t!=='err');
+}
+function clearTerm() {
+  hideTermMenu();
+  const el = termTab === 'err' ? document.getElementById('termErrBody') : document.getElementById('termBody');
+  if (!el) return;
+  el.innerHTML = termTab === 'err' ? '暂无报错' : '等待日志输出...';
+  if (termTab !== 'err') lastRunLogTail = '';
+}
+function copyTerm() {
+  hideTermMenu();
+  const el = termTab === 'err' ? document.getElementById('termErrBody') : document.getElementById('termBody');
+  if (!el) return;
+  const txt = Array.from(el.children).map(x=>x.textContent).join('\n');
+  if (navigator.clipboard) navigator.clipboard.writeText(txt).then(()=>termLog('日志已复制到剪贴板'));
+}
+function showTermMenu(ev) {
+  ev.preventDefault();
+  const menu = document.getElementById('termMenu');
+  if (!menu) return;
+  menu.classList.remove('hidden');
+  menu.style.left = Math.min(ev.clientX, window.innerWidth-140) + 'px';
+  menu.style.top = Math.min(ev.clientY, window.innerHeight-90) + 'px';
+}
+function hideTermMenu() {
+  const menu = document.getElementById('termMenu');
+  if (menu) menu.classList.add('hidden');
+}
+document.addEventListener('click', e => { if (!e.target.closest('#termMenu')) hideTermMenu(); });
+function termLine(el, msg, level) {
+  const line = document.createElement('div');
+  const ts = new Date().toTimeString().slice(0,8);
+  line.textContent = '['+ts+'] '+msg;
+  if (level==='err') line.className = 'log-err';
+  else if (level==='warn') line.className = 'log-warn';
+  el.appendChild(line);
+  if (el.id==='termBody') {
+    while (el.children.length > 60) el.removeChild(el.firstChild);
+    lastRunLogTail = Array.from(el.children).map(x=>x.textContent).join('\n');
+  }
+  el.scrollTop = el.scrollHeight;
+}
+function termLog(msg, level) {
+  const logEl = document.getElementById('termBody');
+  const errEl = document.getElementById('termErrBody');
+  if (!logEl) return;
+  termLine(logEl, msg, level);
+  // 报错/警告同时写入报错tab
+  if (level==='err') {
+    if (errEl.querySelector('.log-err')) errEl.innerHTML='';
+    termLine(errEl, msg, 'err');
+    // 有报错时自动切到报错tab
+    switchTermTab('err');
+  }
+}
+
+// ---- AI 生成 & 聚宽转换 ----
+let jqConverted = '';
+
+async function streamJson(path, body, onDelta, {signal, onStatus} = {}) {
+  // 流式请求 /api/chat 或 /api/convert，返回 result 对象
+  const r = await fetch(API + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/x-ndjson' },
+    body: JSON.stringify(body), signal
+  });
+  if (!r.ok) { const d = await r.json().catch(()=>({})); throw new Error(d.detail || 'HTTP '+r.status); }
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  while (true) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, {stream:true});
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl+1);
+      if (!line) continue;
+      const ev = JSON.parse(line);
+      if (ev.type === 'delta') { onDelta && onDelta(ev.text); }
+      else if (ev.type === 'status') onStatus?.(ev.text);
+      else if (ev.type === 'result') return ev.result;
+      else if (ev.type === 'error') throw new Error(ev.detail || '生成失败');
+    }
+  }
+  throw new Error('流式响应未结束');
+}
+
+function showWarnings(elId, warnings) {
+  const el = document.getElementById(elId);
+  if (!warnings || !warnings.length) { el.innerHTML = ''; return; }
+  el.innerHTML = warnings.map(w => `<div style="color:#e5c07b;font-size:11px;margin:4px 0">⚠ ${w}</div>`).join('');
+}
+
+let aiMode = 'generation';
+let aiResult = null; // {code?, text?, mode}
+let aiRequest = null;
+
+function setAiMode(m) {
+  aiMode = m;
+  document.querySelectorAll('.ai-mode').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+  const label = document.getElementById('aiPromptLabel');
+  const ph = document.getElementById('aiPrompt');
+  if (m === 'generation') { label.textContent = '描述你的策略需求'; ph.placeholder = '例如：写一个双均线策略，MA10上穿MA30金叉买入贵州茅台600519.SH，死叉清仓，初始资金10万'; }
+  else if (m === 'edit') { label.textContent = '描述你想如何修改当前编辑器中的策略'; ph.placeholder = '例如：把买入均线从MA10改为MA20，并增加止损5%';
+    if (editor && editor.getValue()) ph.placeholder += '（将基于当前编辑器代码修改）'; }
+  else if (m === 'explain') { label.textContent = '输入问题（可选，直接发送即解释当前代码）'; ph.placeholder = '例如：这段代码用了什么策略？有什么风险？'; }
+  else { label.textContent = '输入你想问的任何量化问题'; ph.placeholder = '例如：PTrade 里怎么设置基准？止损怎么写？'; }
+}
+
+async function aiChat() {
+  if (aiRequest) return;
+  const prompt = document.getElementById('aiPrompt').value.trim();
+  const st = document.getElementById('aiStatus');
+  const out = document.getElementById('aiOutput');
+  // 修改/解释模式自动带上当前编辑器代码
+  let existing = '';
+  if ((aiMode === 'edit' || aiMode === 'explain') && editor) existing = editor.getValue() || '';
+  if (!prompt && !existing) { st.textContent = '请输入内容'; return; }
+  const controller = new AbortController();
+  aiRequest = controller;
+  const send = document.getElementById('aiSendBtn');
+  const stop = document.getElementById('aiStopBtn');
+  const picker = document.getElementById('aiModelPicker');
+  const model = picker.selectedOptions[0]?.textContent || 'AI';
+  const started = performance.now();
+  const seconds = () => ((performance.now() - started) / 1000).toFixed(1) + ' 秒';
+  let phase = '等待模型回复';
+  let firstText = '';
+  const update = () => { st.textContent = model + ' · ' + phase + ' · ' + seconds(); };
+  update();
+  const ticker = setInterval(update, 500);
+  send.disabled = picker.disabled = true;
+  stop.disabled = false;
+  document.getElementById('aiWarnings').replaceChildren();
+  out.value = '';
+  aiResult = null;
+  document.getElementById('aiApplyBtn').disabled = true;
+  document.getElementById('aiSaveBtn').disabled = true;
+  try {
+    const result = await streamJson('/api/chat', {
+      prompt, purpose: aiMode, existing_code: existing,
+      max_tokens: ['generation', 'edit'].includes(aiMode) ? 8192 : 4000,
+      ...(aiMode !== 'chat' && {
+        capital: parseFloat(document.getElementById('capital').value) || null,
+        strategy_name: currentStrategy || '',
+      }),
+      ...(['edit', 'explain'].includes(aiMode) && {
+        last_backtest_log: lastRunLogTail,
+        last_diagnosis: lastDiagnosisText,
+      }),
+    }, t => {
+      firstText ||= seconds();
+      phase = '接收正文';
+      out.value += t;
+      out.scrollTop = out.scrollHeight;
+      update();
+    }, {signal: controller.signal, onStatus: text => { phase = text; update(); }});
+    aiResult = result;
+    if (result.code) out.value = result.code;
+    showWarnings('aiWarnings', result.warnings);
+    // 修改/生成模式返回代码 -> 可应用/保存
+    const hasCode = !!result.code;
+    document.getElementById('aiApplyBtn').disabled = !hasCode;
+    document.getElementById('aiSaveBtn').disabled = !hasCode;
+    st.textContent = '完成 · 总耗时 ' + seconds() + (firstText ? ' · 首段正文 ' + firstText : '');
+  } catch(e) {
+    const message = controller.signal.aborted ? '已停止接收' : e.message;
+    st.textContent = message + (out.value ? ' · 已保留未完成输出' : '') + ' · ' + seconds();
+  } finally {
+    clearInterval(ticker);
+    aiRequest = null;
+    send.disabled = picker.disabled = false;
+    stop.disabled = true;
+  }
+}
+
+function aiApplyToEditor() {
+  if (editor && aiResult && aiResult.code) { editor.setValue(aiResult.code); switchTab('result'); }
+}
+
+// 新建空白策略: 弹输入框 -> 后端创建 -> 刷新列表并选中
+async function newStrategy() {
+  const name = await promptDialog('新建策略', 'new_strategy', '新建策略名（不含.py）');
+  if (!name) return;
+  const clean = name.trim().replace(/\.py$/i, '').replace(/[\\/]/g, '_');
+  if (!clean) return;
+  try {
+    const d = await api('/api/strategies/create', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: clean }) });
+    if (d.ok) {
+      await loadStrategies();
+      selectStrategy(d.name);
+      switchTab('result');
+      termLog('新建策略: ' + d.name);
+    }
+  } catch(e) {
+    showErr('新建策略失败: ' + e.message);
+  }
+}
+
+async function aiSave() {
+  if (!aiResult || !aiResult.code) {
+    document.getElementById('aiStatus').textContent = '请先在 AI 生成/修改代码后再保存';
+    return;
+  }
+  const name = await promptDialog('保存为新策略', 'ai_strategy', '保存为新策略名（不含.py）');
+  if (!name) return;
+  try {
+    const d = await api('/api/generated/save', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name, code: aiResult.code }) });
+    if (d.ok) { document.getElementById('aiStatus').textContent = '已保存: '+d.name; await loadStrategies(); selectStrategy(d.name); }
+  } catch(e) { document.getElementById('aiStatus').textContent = '保存失败: '+e.message; }
+}
+
+async function jqConvert() {
+  const src = document.getElementById('jqSource').value;
+  const engine = document.getElementById('convertEngine').value;
+  const st = document.getElementById('jqStatus');
+  const out = document.getElementById('jqCode');
+  if (!src.trim()) { st.textContent = '请粘贴聚宽源码'; return; }
+  st.textContent = '转换中...';
+  out.value = '';
+  jqConverted = '';
+  document.getElementById('jqUseBtn').disabled = true;
+  document.getElementById('jqSaveBtn').disabled = true;
+  try {
+    const result = await streamJson('/api/convert', { source_code: src, engine }, t => { out.value += t; });
+    jqConverted = result.code;
+    out.value = result.code;
+    showWarnings('jqWarnings', result.warnings);
+    document.getElementById('jqUseBtn').disabled = false;
+    document.getElementById('jqSaveBtn').disabled = false;
+    st.textContent = '转换完成 ✓';
+  } catch(e) {
+    st.textContent = '失败: ' + e.message;
+    showWarnings('jqWarnings', [e.message]);
+  }
+}
+
+function jqUseInEditor() {
+  if (editor && jqConverted) { editor.setValue(jqConverted); switchTab('result'); }
+}
+
+async function jqSave() {
+  if (!jqConverted) return;
+  const name = await promptDialog('保存为新策略', 'converted', '保存为新策略名（不含.py）');
+  if (!name) return;
+  try {
+    const d = await api('/api/generated/save', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name, code: jqConverted }) });
+    if (d.ok) { document.getElementById('jqStatus').textContent = '已保存: '+d.name; await loadStrategies(); }
+  } catch(e) { document.getElementById('jqStatus').textContent = '保存失败: '+e.message; }
+}
+
+window.addEventListener('resize', ()=> { chart && chart.resize(); compareChart && compareChart.resize(); });
+init();
+</script>

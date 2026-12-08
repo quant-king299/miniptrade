@@ -1,0 +1,66 @@
+name: Desktop release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: '--win --x64'
+            extension: exe
+          - os: macos-15
+            target: '--mac --arm64'
+            extension: dmg
+    runs-on: ${{ matrix.os }}
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements.txt 'pyinstaller==6.18.0'
+      - run: npm ci
+        working-directory: miniptrade-electron
+      - run: python -m unittest discover -s tests
+        working-directory: miniptrade-server
+      - run: python scripts/build_desktop_backend.py
+      - run: python scripts/smoke_desktop_backend.py
+      - run: npm run dist -- ${{ matrix.target }} --publish never
+        working-directory: miniptrade-electron
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: miniptrade-electron/dist/*.${{ matrix.extension }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          merge-multiple: true
+      - name: Publish installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum MiniPTrade-*.exe MiniPTrade-*.dmg > SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" MiniPTrade-*.exe MiniPTrade-*.dmg SHA256SUMS.txt --verify-tag --generate-notes

@@ -1,0 +1,8 @@
+# MiniPTrade backend dependencies
+fastapi>=0.110
+uvicorn>=0.27
+pydantic>=2.6
+duckdb>=1.0
+pandas>=2.0
+numpy>=1.26
+pyarrow>=14.0

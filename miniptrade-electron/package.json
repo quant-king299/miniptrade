@@ -1,0 +1,45 @@
+{
+  "name": "miniptrade-electron",
+  "version": "1.0.3",
+  "description": "MiniPTrade 本地回测客户端 (Electron 外壳)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.miniptrade.client",
+    "productName": "MiniPTrade",
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.png",
+      "package.json"
+    ],
+    "win": {
+      "icon": "icon.png",
+      "target": "nsis"
+    },
+    "extraResources": [
+      {
+        "from": "backend/miniptrade-server",
+        "to": "backend/miniptrade-server"
+      }
+    ],
+    "artifactName": "MiniPTrade-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "icon": "icon.png",
+      "target": "dmg"
+    }
+  },
+  "dependencies": {
+    "echarts": "5.6.0",
+    "monaco-editor": "0.52.0"
+  }
+}
