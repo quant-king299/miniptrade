@@ -63,7 +63,7 @@ def download(codes, start, end, freq, db_path=DUCKDB_PATH):
         df['stock_code'] = df['stock_code'].astype(str)
         cols = ['stock_code', 'symbol_type', 'date', 'period', 'open', 'high', 'low', 'close', 'volume', 'amount']
         df = df[cols]
-        with duckdb.connect(db_path) as con:
+        with duckdb.connect(db_path, config={"threads": 1, "storage_compatibility_version": "v1.0.0"}) as con:
             cols = "stock_code,symbol_type,date,period,open,high,low,close,volume,amount"
             con.execute("BEGIN TRANSACTION")
             ensure_local_table(con, local_table)

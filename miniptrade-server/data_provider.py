@@ -52,7 +52,7 @@ def _local_max_date(db_path: str, table: str, date_col: str) -> Optional[str]:
 
 
 def _write_df(db_path: str, table: str, df, cols: list, date_col: str,
-              start: str, end: str, key_col: str, delete_first: bool = True):
+              key_col: str, *, align_factors=False):
     """把 DataFrame 写入本地 DuckDB（短写连接，写完即释放）。
 
     用 DuckDB 原生注册 DataFrame + INSERT SELECT，比逐行 executemany 快一个数量级。
@@ -60,7 +60,12 @@ def _write_df(db_path: str, table: str, df, cols: list, date_col: str,
     import duckdb
     if df is None or df.empty:
         return 0
-    with duckdb.connect(db_path) as con:
+    keys = [key_col, date_col]
+    if table == "stock_daily":
+        keys += ["period", "symbol_type"]
+    df = df[cols].drop_duplicates(keys, keep="last")
+    with duckdb.connect(db_path, config={"threads": 1, "storage_compatibility_version": "v1.0.0"}) as con:
+        con.execute("BEGIN")
         # 日期列用 DATE(引擎读出为 Timestamp), 文本列用 VARCHAR, 数值列用 DOUBLE
         _date_cols = ('date', 'trade_date')
         _txt_cols = ('stock_code', 'symbol_type', 'period', 'ts_code')
@@ -74,14 +79,34 @@ def _write_df(db_path: str, table: str, df, cols: list, date_col: str,
                 updated_at TIMESTAMP DEFAULT current_timestamp
             )
         """)
-        # 覆盖区间：先删后插（保证幂等）
-        if delete_first:
-            con.execute(f"DELETE FROM {table} WHERE {key_col} IS NOT NULL AND {date_col} >= ? AND {date_col} <= ?",
-                        (start, end))
-        # 批量写入: 注册临时表 + INSERT SELECT
-        con.register("_tmp_df", df[cols])
+        if align_factors:
+            df = df.copy()
+            for code, batch in df.groupby(key_col):
+                stored = con.execute(
+                    "SELECT CAST(trade_date AS DATE) AS trade_date, adj_factor "
+                    "FROM adj_factor WHERE upper(replace(ts_code, '.SS', '.SH')) = ?",
+                    [code],
+                ).fetchdf()
+                if stored.empty:
+                    continue
+                stored["trade_date"] = stored["trade_date"].dt.date
+                overlap = batch.merge(stored, on="trade_date", suffixes=("", "_stored"))
+                ratios = overlap["adj_factor_stored"] / overlap["adj_factor"]
+                if ratios.empty or not ratios.between(0, float("inf"), inclusive="neither").all():
+                    raise ValueError(f"{code} 缺少可校准的重叠复权因子，请扩大下载日期范围")
+                scale = ratios.median()
+                if ((ratios / scale - 1).abs() > 0.0001).any():
+                    raise ValueError(f"{code} 的复权因子与库内口径不一致，请使用原数据源更新")
+                df.loc[batch.index, "adj_factor"] *= scale
+        con.register("_tmp_df", df)
+        matches = [f't."{key}" = s."{key}"' for key in keys if key != date_col]
+        if align_factors:
+            matches[0] = "upper(replace(t.ts_code, '.SS', '.SH')) = s.ts_code"
+        matches.append(f'CAST(t."{date_col}" AS DATE) = s."{date_col}"')
+        con.execute(f"DELETE FROM {table} AS t USING _tmp_df AS s WHERE {' AND '.join(matches)}")
         colnames = ", ".join(f'"{c}"' for c in cols)
         con.execute(f"INSERT INTO {table} ({colnames}) SELECT * FROM _tmp_df")
+        con.execute("COMMIT")
     return len(df)
 
 
@@ -140,7 +165,7 @@ def download_daily(db_path: str, start: Optional[str] = None, end: Optional[str]
             df["volume"] = df["vol"]
             df["symbol_type"] = "stock"
             df["period"] = "1d"
-            n = _write_df(db_path, "stock_daily", df, DAILY_COLS, "date", s, e,
+            n = _write_df(db_path, "stock_daily", df, DAILY_COLS, "date",
                           key_col="stock_code")
             result["rows_synced"] += n
         result["batches"] += 1
@@ -204,7 +229,7 @@ def download_adj_factor(db_path: str, start: Optional[str] = None, end: Optional
                 batch_start = batch_end + timedelta(days=1)
                 continue
             df["trade_date"] = pd.to_datetime(df["trade_date"]).dt.date
-            n = _write_df(db_path, "adj_factor", df, ADJ_COLS, "trade_date", s, e,
+            n = _write_df(db_path, "adj_factor", df, ADJ_COLS, "trade_date",
                           key_col="ts_code")
             result["rows_synced"] += n
         result["batches"] += 1

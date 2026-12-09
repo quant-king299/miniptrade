@@ -6,3 +6,6 @@ duckdb>=1.0
 pandas>=2.0
 numpy>=1.26
 pyarrow>=14.0
+baostock==0.9.3
+ftshare==1.0.16
+tzdata

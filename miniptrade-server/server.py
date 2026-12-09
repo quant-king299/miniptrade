@@ -191,7 +191,13 @@ def _settings_origin(request: Request):
         raise HTTPException(403, "请从 MiniPTrade 本机页面打开设置")
 
 
+MARKET_KEYS = {"tushare": "tushare_token", "ftshare": "ftshare_api_key",
+               "quantbuddy": "quantbuddy_api_key"}
+
+
 class LocalSettingsInput(BaseModel):
+    download_source: Optional[str] = None
+    download_key: Optional[str] = None
     models: list[str] = Field(default_factory=list, max_length=16)
     profile_id: Optional[str] = None
     data_source: Optional[str] = None
@@ -247,6 +253,10 @@ def get_local_settings():
             for profile_id, profile in values.get("verified_models", {}).items()
         ],
         **{key: values.get(key, "") for key in ("data_source", "duckdb_path", "model_url", "model_name")},
+        "download_source": values.get("download_source", "iwa"),
+        "configured_market_keys": [
+            source for source, key in MARKET_KEYS.items() if values.get(key) or os.getenv(key.upper())
+        ],
         "has_iwa_key": bool(settings.resolve_iwa_key(values, settings.configured_iwa_endpoint())),
         "iwa_endpoint": settings.configured_iwa_endpoint(),
         "has_model_key": bool(values.get("model_key") or os.getenv("MINIPTRADE_LLM_API_KEY")),
@@ -257,6 +267,17 @@ def get_local_settings():
 def update_local_settings(action: str, payload: LocalSettingsInput):
     if action == "save-data":
         return _save_data_settings(payload)
+    if action == "save-download":
+        source = payload.download_source
+        if source not in {"iwa", "baostock", *MARKET_KEYS}:
+            raise HTTPException(400, "未知下载数据源")
+        values = settings.read_settings()
+        values["download_source"] = source
+        key = (payload.download_key or "").strip()
+        if key and source in MARKET_KEYS:
+            values[MARKET_KEYS[source]] = key
+        settings.save_settings(values)
+        return {"message": "下载数据源设置已保存"}
     return _update_local_settings(action, payload)
 
 
@@ -1189,6 +1210,7 @@ def _auto_ensure_data(start_date: str, end_date: str):
 
 
 class DataDownloadRequest(BaseModel):
+    source: str = "iwa"
     minute: str = ""
     codes: str = ""
     start_date: str = ""      # 留空 = 增量（从本地 max 续下）
@@ -1216,6 +1238,47 @@ def data_download_api(req: DataDownloadRequest):
         raise HTTPException(400, "找不到已选的 DuckDB，请在设置中检查文件路径")
     start = req.start_date or None
     end = req.end_date or None
+    if req.source in {"ftshare", "baostock", "quantbuddy"}:
+        from extra_market_data import download
+        if (req.daily and req.minute) or not (req.daily or req.minute or req.adj):
+            raise HTTPException(400, "请选择日线、分钟行情或复权因子，日线和分钟行情请分开下载")
+        if req.adj and req.source == "quantbuddy":
+            raise HTTPException(400, "QuantBuddy 暂未接入复权因子")
+        result = {}
+        if req.adj:
+            try:
+                rows = download(db_path, req.source, req.codes, start, end, "1d", factors=True)
+                result["adj_factor"] = {"rows_synced": rows, "errors": [] if rows else ["所选范围没有复权因子"]}
+            except (ValueError, duckdb.Error) as exc:
+                message = str(exc) if isinstance(exc, ValueError) else "复权因子写库失败，请检查表结构和写权限"
+                result["adj_factor"] = {"rows_synced": 0, "errors": [message]}
+        if req.daily or req.minute:
+            try:
+                rows = download(db_path, req.source, req.codes, start, end, req.minute or "1d")
+                if not rows:
+                    raise ValueError("所选范围没有可写入的行情")
+                result.update({"minute_rows": rows} if req.minute else
+                              {"daily": {"rows_synced": rows, "errors": []}})
+            except (ValueError, duckdb.Error) as exc:
+                message = str(exc) if isinstance(exc, ValueError) else "行情写库失败，请检查表结构和写权限"
+                if not result:
+                    raise HTTPException(400 if isinstance(exc, ValueError) else 409, message) from None
+                result["daily"] = {"rows_synced": 0, "errors": [message]}
+        return result
+    if req.source == "tushare":
+        from tushare_data import download
+        if req.minute or not (req.daily or req.adj):
+            raise HTTPException(400, "Tushare 当前支持股票日线和复权因子，请取消分钟周期")
+        if not start or not end:
+            raise HTTPException(400, "请选择 Tushare 下载的起止日期")
+        try:
+            return download(db_path, start, end, req.daily, req.adj)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except duckdb.Error:
+            raise HTTPException(409, "Tushare 写库失败，请检查表结构与写权限") from None
+    if req.source != "iwa":
+        raise HTTPException(400, "未知行情数据源")
     result = {"daily": None, "adj_factor": None}
     if req.minute:
         from datetime import date

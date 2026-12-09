@@ -262,6 +262,12 @@
     flex:1; overflow-y:auto; border:none; border-radius:0; background:transparent;
     max-height:none;
   }
+  .sidebar .group-head {
+    padding:6px 12px; font-size:12px; font-weight:600; color:var(--text-dim);
+    cursor:pointer; border-bottom:1px solid var(--border); background:var(--bg-panel2);
+    user-select:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .sidebar .group-head:hover { color:var(--accent); }
   .sidebar .strategy-item {
     padding:7px 12px; border-bottom:none; border-left:3px solid transparent;
   }
@@ -437,10 +443,25 @@
     padding:6px 12px; border-bottom:1px solid var(--border);
     background:var(--bg-panel2); font-size:12px; flex-shrink:0;
   }
-  .editor-col .ed-head .ed-name { font-weight:600; color:var(--text); }
-  .editor-col .ed-head .ed-file { color:var(--text-faint); font-size:11px; }
-  .editor-col .ed-head .ed-actions { margin-left:auto; display:flex; gap:6px; align-items:center; }
+  .editor-col .ed-head .ed-name {
+    min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    font-weight:600; color:var(--text);
+  }
+  .editor-col .ed-head .ed-file { flex:none; color:var(--text-faint); font-size:11px; }
+  .editor-col .ed-head .ed-actions { flex:none; white-space:nowrap; margin-left:auto; display:flex; gap:6px; align-items:center; }
   .editor-col .ed-head .ed-actions select { width:56px; padding:2px 4px; font-size:11px; }
+  .ed-actions .btn {
+    display:inline-flex; align-items:center; justify-content:center;
+    min-width:56px; height:28px; padding:0 10px; line-height:1;
+    border-radius:5px; white-space:nowrap;
+  }
+  .ed-actions #copyBtn { color:var(--text); background:var(--bg-panel); }
+  .ed-actions #copyBtn:hover { border-color:var(--accent); color:var(--accent); }
+  .ed-actions #saveBtn:disabled {
+    opacity:1; background:var(--bg-panel2); color:var(--text-dim);
+    border-color:var(--border); cursor:default;
+  }
+  .ed-actions .btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   .editor-col .ed-body { flex:1; min-height:0; padding:6px; }
   .editor-col .ed-status {
     font-size:11px; color:var(--text-faint); padding:4px 12px;
@@ -557,6 +578,14 @@
       <p class="settings-hint">保存时会只读检查日线表和复权因子表。</p>
     </div>
     <div class="settings-actions"><button class="settings-primary" onclick="runLocalSetting('save-data')">保存回测用库</button></div>
+    <h3>下载数据源</h3>
+    <label for="settingsDownloadSource">服务商</label>
+    <select id="settingsDownloadSource" onchange="showMarketKey()"></select>
+    <div id="marketKeyRow" hidden>
+      <label id="marketKeyLabel" for="settingsMarketKey">API Key</label>
+      <input id="settingsMarketKey" type="password" autocomplete="off">
+    </div>
+    <button type="button" onclick="saveMarketSource()">保存下载设置</button>
     <div id="settingsIwa">
       <h3>伊瓦下载</h3>
       <label for="settingsIwaKey">伊瓦数据 Key</label>
@@ -662,6 +691,8 @@
   <!-- 左栏: 策略列表 + 日志终端 -->
   <div class="sidebar">
     <div class="panel-title"><span>策略</span><span class="add-btn" title="新建策略" onclick="newStrategy()">＋</span></div>
+    <input id="strategySearch" type="text" placeholder="搜索策略名…" oninput="filterStrategies()"
+      style="margin:6px 8px 2px; padding:4px 8px; font-size:12px; border:1px solid var(--border); border-radius:4px; background:var(--bg-panel2); color:var(--text); outline:none; width:calc(100% - 16px); box-sizing:border-box;">
     <div id="strategyList" class="strategy-list"></div>
   </div>
 
@@ -671,12 +702,13 @@
       <span class="ed-name" id="edStrategyName">未选择策略</span>
       <span class="ed-file">strategy.py</span>
       <div class="ed-actions">
-        <label style="font-size:11px;color:var(--text-dim)">字体</label>
+        <label for="fontSel" style="font-size:11px;color:var(--text-dim)">字体</label>
         <select id="fontSel" onchange="changeFontSize(this.value)">
           <option value="11">11</option><option value="12">12</option>
           <option value="13" selected>13</option><option value="14">14</option><option value="15">15</option>
         </select>
-        <button class="btn btn-ghost btn-sm" id="saveBtn" onclick="saveCode()" disabled>💾 保存</button>
+        <button class="btn btn-ghost btn-sm" id="copyBtn" onclick="copyCode()" title="复制当前代码，粘贴到 PTrade 策略编辑器">复制</button>
+        <button class="btn btn-sm" id="saveBtn" onclick="saveCode()" disabled>保存</button>
       </div>
     </div>
     <div class="ed-body">
@@ -852,9 +884,16 @@
       </div>
 
       <div id="tab-data" class="hidden">
-        <div class="section-title">📥 数据下载（伊瓦云 → 本地引擎）</div>
+        <div class="section-title">📥 行情下载</div>
         <div class="field">
-          <label>数据源：依瓦云玉湖大数据（方案A）</label>
+          <label for="downloadSource">下载数据源</label>
+          <select id="downloadSource" onchange="updateDownloadSource()">
+            <option value="iwa">依瓦云</option>
+            <option value="ftshare">FTShare</option>
+            <option value="baostock">BaoStock</option>
+            <option value="quantbuddy">QuantBuddy</option>
+            <option value="tushare">Tushare</option>
+          </select>
           <div style="font-size:12px;color:var(--text-dim);margin-bottom:8px">
             日线、复权因子和分钟行情均下载到设置中选定的 DuckDB，回测读取同一份库。
             留空日期 = 增量下载（从本地已有数据续下到最新）。
@@ -874,14 +913,14 @@
         </div>
         <div class="field">
           <label for="dataMinute">分钟行情周期</label>
-          <select id="dataMinute" onchange="document.getElementById('minuteDownloadFields').hidden = !this.value">
+          <select id="dataMinute" onchange="updateDownloadSource()">
             <option value="">不下载分钟行情</option>
             <option value="1m">1 分钟</option><option value="5m">5 分钟</option>
             <option value="15m">15 分钟</option><option value="30m">30 分钟</option>
             <option value="60m">60 分钟</option>
           </select>
           <div id="minuteDownloadFields" hidden>
-            <label for="dataCodes">股票代码（最多 10 只，需填写起止日期）</label>
+            <label for="dataCodes">股票代码（分钟行情或按股票下载时填写，最多 10 只）</label>
             <input id="dataCodes" placeholder="例如 000001.SZ,600519.SH">
           </div>
         </div>
@@ -1100,6 +1139,37 @@ function renderModelProviders(url, model) {
   showModelProvider(provider || modelProviders.at(-1), model);
   toggleModelProviders(false);
 }
+let configuredMarketKeys = [];
+function showMarketKey() {
+  const source = settingsField('settingsDownloadSource').value;
+  const input = settingsField('settingsMarketKey');
+  settingsField('settingsIwa').hidden = source !== 'iwa';
+  settingsField('marketKeyRow').hidden = !['tushare', 'ftshare', 'quantbuddy'].includes(source);
+  settingsField('marketKeyLabel').textContent = source === 'tushare' ? 'Tushare Token' : 'API Key';
+  input.value = '';
+  input.placeholder = configuredMarketKeys.includes(source) ? '已配置，留空保留' : '输入此数据源的凭据';
+}
+
+async function saveMarketSource() {
+  const source = settingsField('settingsDownloadSource').value;
+  const input = settingsField('settingsMarketKey');
+  const status = settingsField('settingsResult');
+  try {
+    const key = input.value.trim();
+    const result = await api('/api/local-settings/save-download', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({download_source: source, download_key: key}),
+    });
+    if (key && !configuredMarketKeys.includes(source)) configuredMarketKeys.push(source);
+    settingsField('downloadSource').value = source;
+    updateDownloadSource();
+    showMarketKey();
+    status.textContent = result.message;
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
 async function openLocalSettings() {
   const dialog = settingsField('localSettings');
   if (!dialog.open) dialog.showModal();
@@ -1108,6 +1178,11 @@ async function openLocalSettings() {
   try {
     const values = await api('/api/local-settings');
     settingsField('settingsDB').value = values.duckdb_path;
+    const source = settingsField('settingsDownloadSource');
+    source.innerHTML = settingsField('downloadSource').innerHTML;
+    source.value = values.download_source || 'iwa';
+    configuredMarketKeys = values.configured_market_keys || [];
+    showMarketKey();
     settingsField('settingsIwaEndpoint').value = values.iwa_endpoint;
     settingsField('settingsModelURL').value = values.model_url;
     settingsField('settingsModelName').value = values.model_name;
@@ -1222,21 +1297,108 @@ function applyTheme(t) {
   applyTheme(t);
 })();
 
+// 策略分组：按文件名前缀 JQ01xx/JQ02xx 归组，其余归"我的策略"
+const STRATEGY_GROUPS = {
+  JQ0101: '2020年度', JQ0102: '2021年度', JQ0103: '2022年度', JQ0104: '2023年度',
+  JQ0105: '2024年度1', JQ0106: '2024年度2', JQ0201: '200篇A集', JQ0202: '200篇B集',
+};
+
+function groupOfStrategyName(name) {
+  if (name.startsWith('JQ')) {
+    const seg = name.split('_')[0];
+    if (STRATEGY_GROUPS[seg]) return { seg, label: STRATEGY_GROUPS[seg] };
+  }
+  return { seg: 'mine', label: '我的策略' };
+}
+
+// 展开的组存 localStorage；默认只展开"我的策略"，JQ 组默认折叠
+function openGroups() {
+  try { return JSON.parse(localStorage.getItem('mtGroupOpen') || '["mine"]'); }
+  catch(e) { return ['mine']; }
+}
+function setOpenGroups(arr) { localStorage.setItem('mtGroupOpen', JSON.stringify(arr)); }
+
+function renderGroupHead(head, isOpen) {
+  head.textContent = (isOpen ? '▾ ' : '▸ ') + head.dataset.label + ' (' + head.dataset.count + ')';
+}
+
+// 按当前展开状态显示/隐藏各组条目（叠加搜索过滤结果）
+function applyGroupVisibility() {
+  const open = openGroups();
+  document.querySelectorAll('#strategyList .group-head').forEach(h => {
+    renderGroupHead(h, open.indexOf(h.dataset.seg) >= 0);
+    h.style.display = h.dataset.hidden === '1' ? 'none' : '';
+  });
+  document.querySelectorAll('#strategyList .strategy-item').forEach(it => {
+    const isOpen = open.indexOf(it.dataset.seg) >= 0;
+    it.style.display = (isOpen && it.dataset.filtered !== 'none') ? '' : 'none';
+  });
+}
+
+function toggleGroup(seg) {
+  const arr = openGroups();
+  const i = arr.indexOf(seg);
+  if (i >= 0) arr.splice(i, 1); else arr.push(seg);
+  setOpenGroups(arr);
+  applyGroupVisibility();
+}
+
 async function loadStrategies() {
   try {
     const d = await api('/api/strategies');
     const list = document.getElementById('strategyList');
     list.innerHTML = '';
+    const groups = new Map();
     d.strategies.forEach(s => {
-      const item = document.createElement('div');
-      item.className = 'strategy-item';
-      item.textContent = s.name;
-      item.dataset.name = s.name;
-      item.addEventListener('click', () => selectStrategy(s.name));
-      list.appendChild(item);
+      const g = groupOfStrategyName(s.name);
+      if (!groups.has(g.seg)) groups.set(g.seg, { ...g, items: [] });
+      groups.get(g.seg).items.push(s);
     });
+    const order = [...groups.keys()].sort((a, b) =>
+      a === 'mine' ? -1 : b === 'mine' ? 1 : a.localeCompare(b));
+    for (const seg of order) {
+      const g = groups.get(seg);
+      const head = document.createElement('div');
+      head.className = 'group-head';
+      head.dataset.seg = seg;
+      head.dataset.label = g.label;
+      head.dataset.count = g.items.length;
+      head.addEventListener('click', () => toggleGroup(seg));
+      list.appendChild(head);
+      g.items.forEach(s => {
+        const item = document.createElement('div');
+        item.className = 'strategy-item';
+        item.textContent = s.name;
+        item.dataset.name = s.name;
+        item.dataset.seg = seg;
+        item.addEventListener('click', () => selectStrategy(s.name));
+        list.appendChild(item);
+      });
+    }
     if (d.strategies.length) selectStrategy(d.strategies[0].name);
+    filterStrategies();   // 应用搜索框现状 + 折叠状态
   } catch(e) { showErr('加载策略失败: '+e.message); }
+}
+
+// 按搜索框关键字过滤策略列表（策略多时快速定位）
+function filterStrategies() {
+  const q = (document.getElementById('strategySearch')?.value || '').trim().toLowerCase();
+  document.querySelectorAll('#strategyList .strategy-item').forEach(it => {
+    it.dataset.filtered = (!q || it.dataset.name.toLowerCase().includes(q)) ? '' : 'none';
+  });
+  const heads = [...document.querySelectorAll('#strategyList .group-head')];
+  if (q) {
+    // 搜索时展开全部组并隐藏无命中的组
+    setOpenGroups(heads.map(h => h.dataset.seg));
+    heads.forEach(h => {
+      h.dataset.hidden = [...document.querySelectorAll(
+        `#strategyList .strategy-item[data-seg="${h.dataset.seg}"]`)]
+        .some(it => it.dataset.filtered !== 'none') ? '' : '1';
+    });
+  } else {
+    heads.forEach(h => { h.dataset.hidden = ''; });
+  }
+  applyGroupVisibility();
 }
 
 // 选中策略: 高亮 + 加载代码 + 记录当前策略名
@@ -1244,9 +1406,18 @@ function selectStrategy(name) {
   document.querySelectorAll('#strategyList .strategy-item').forEach(it => {
     it.classList.toggle('active', it.dataset.name === name);
   });
+  // 选中的策略在折叠组里时自动展开该组
+  const it = document.querySelector('#strategyList .strategy-item[data-name="' + name.replace(/"/g, '\\"') + '"]');
+  if (it && openGroups().indexOf(it.dataset.seg) < 0) {
+    setOpenGroups([...openGroups(), it.dataset.seg]);
+    applyGroupVisibility();
+  }
   currentStrategy = name;
   const nm = document.getElementById('edStrategyName');
-  if (nm) nm.textContent = name;
+  if (nm) {
+    nm.textContent = name;
+    nm.title = name;
+  }
   const sc = document.getElementById('rhScope');
   if (sc) sc.textContent = name;
   termLog('打开策略: ' + name);
@@ -1339,6 +1510,30 @@ async function saveCode() {
     document.getElementById('saveBtn').disabled = true;
   } catch(e) {
     st.textContent = '❌ 保存失败: ' + e.message;
+  }
+}
+
+// 复制当前编辑器代码到剪贴板（粘贴到 PTrade 策略编辑器用）
+async function copyCode() {
+  if (!editor) return;
+  const code = editor.getValue();
+  const st = document.getElementById('editorStatus');
+  try {
+    await navigator.clipboard.writeText(code);
+    st.textContent = '📋 已复制 ' + code.split('\n').length + ' 行到剪贴板，可直接粘贴到 PTrade 策略编辑器';
+  } catch(e) {
+    const ta = document.createElement('textarea');
+    ta.value = code;
+    ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      st.textContent = '📋 已复制 ' + code.split('\n').length + ' 行到剪贴板，可直接粘贴到 PTrade 策略编辑器';
+    } catch(e2) {
+      st.textContent = '❌ 复制失败: ' + e2.message;
+    }
+    ta.remove();
   }
 }
 
@@ -2043,6 +2238,8 @@ async function showDataTarget() {
   const info = document.getElementById('dataInfo');
   try {
     const settings = await api('/api/local-settings');
+    settingsField('downloadSource').value = settings.download_source || 'iwa';
+    updateDownloadSource();
     info.textContent = settings.duckdb_path
       ? '回测与下载共用：' + settings.duckdb_path + '。点击「刷新覆盖统计」查看日期和行数。'
       : '请先在设置中选择 DuckDB。';
@@ -2080,17 +2277,40 @@ async function refreshDataStatus() {
   }
 }
 
+function updateDownloadSource() {
+  const source = document.getElementById('downloadSource').value;
+  const minute = document.getElementById('dataMinute');
+  const adj = document.getElementById('dataAdj');
+  const extra = ['ftshare', 'baostock', 'quantbuddy'].includes(source);
+  adj.disabled = source === 'quantbuddy';
+  if (adj.disabled) adj.checked = false;
+  for (const option of minute.options) {
+    option.disabled = Boolean(option.value) &&
+      !(source === 'iwa' || (source === 'baostock' && option.value !== '1m'));
+  }
+  if (minute.selectedOptions[0]?.disabled) minute.value = '';
+  document.getElementById('minuteDownloadFields').hidden = !extra && !minute.value;
+}
+
 async function runDataDownload() {
   const st = document.getElementById('dataStatus');
   const btn = event.target;
   const body = {
+    source: document.getElementById('downloadSource').value,
     start_date: document.getElementById('dataStart').value,
     end_date: document.getElementById('dataEnd').value,
     daily: document.getElementById('dataDaily').checked,
     adj: document.getElementById('dataAdj').checked,
     minute: document.getElementById('dataMinute').value,
-    codes: document.getElementById('dataMinute').value ? document.getElementById('dataCodes').value.trim() : '',
+    codes: document.getElementById('dataCodes').value.trim(),
   };
+  if (['ftshare', 'baostock', 'quantbuddy'].includes(body.source)) {
+    if (body.minute) body.daily = false;
+    if (!body.codes || !body.start_date || !body.end_date) {
+      st.textContent = '请填写股票代码和起止日期。';
+      return;
+    }
+  }
   if (!body.daily && !body.adj && !body.minute) {
     st.textContent = '请选择要下载的数据。';
     return;
@@ -2107,7 +2327,8 @@ async function runDataDownload() {
       body: JSON.stringify(body)
     });
     const errors = [...(d.daily?.errors || []), ...(d.adj_factor?.errors || [])];
-    let msg = errors.length ? '部分区间下载失败' : '下载完成';
+    const written = (d.daily?.rows_synced || 0) + (d.adj_factor?.rows_synced || 0) + (d.minute_rows || 0);
+    let msg = errors.length ? (written ? '部分数据下载失败' : '下载失败') : '下载完成';
     if (d.minute_rows != null) msg += ` | 分钟 +${d.minute_rows.toLocaleString()} 行`;
     if (d.daily) msg += ` | 日线 +${(d.daily.rows_synced||0).toLocaleString()} 行`;
     if (d.adj_factor) msg += ` | 复权 +${(d.adj_factor.rows_synced||0).toLocaleString()} 行`;

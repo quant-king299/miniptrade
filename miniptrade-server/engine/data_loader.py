@@ -112,9 +112,6 @@ class DataLoader:
         df['low_limit'] = np.where(is_stock,
                                     (df['preclose'] * 0.9).round(2),
                                     -np.inf)
-        # .SH → .SS (PTrade 格式)
-        df['stock_code'] = df['stock_code'].str.replace('.SH', '.SS', regex=False)
-
         # 按 stock_code 预分组，存入 dict
         # 优化: 一次性 set_index(['stock_code','date']) + groupby(level=0) + droplevel，
         # 避免对每个 group 重复 set_index/sort_index/列选择（原方案 5486 次重复操作 → 6s+）
