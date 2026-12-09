@@ -10,7 +10,7 @@ MiniPTrade 是面向 PTrade 风格 Python 策略的本地研究和回测工作�
 | 本地回测 | 选择起止日期、资金、周期与基准，使用 DuckDB 中的真实行情运行；缺少行情时需先准备数据 |
 | 结果、历史和对比 | 查看净值、收益、回撤、夏普、持仓与成交明细，重开新保存的完整历史，并比较多次回测 |
 | 参数优化 | 在优化页填写候选值，网格策略可自动填入建议；按夏普、总收益或年化收益排序，用后续留存期验证选出的参数，可一键应用到编辑器并确认保存 |
-| 行情下载 | 通过可用的伊瓦行情接口下载日线、复权因子及指定标的分钟行情，写入设置中选定的 DuckDB |
+| 行情下载 | 从[支持的数据源](#支持的数据源)下载真实行情和复权因子，写入设置中选定的 DuckDB |
 | AI 助手 | 配置模型提供商、接口地址和 Key 后，可在线验证模型、切换模型、生成或修改策略、解释代码和排查回测问题 |
 | 策略转换 | 将聚宽策略转换为 PTrade 风格源码，在本机审阅并回测 |
 
@@ -32,13 +32,37 @@ MiniPTrade 是面向 PTrade 风格 Python 策略的本地研究和回测工作�
 - **伊瓦行情**：用默认接口时，每次请求优先读取本机伊瓦 AI 配置文件 `~/.iwaos/storage/db-connections.json` 中 `iwaos-cloud-default` 的 `yuhuToken`。伊瓦重新登录会更新 Token。找不到本机 Token 时可在设置中手工填写。HTTP 请求会明文传输 Key。
 - **AI 模型**：在「设置」选择模型提供商，填写对应接口和 Key，再在线验证。配置留在本机。
 
-## 关于依瓦 AI
+## 支持的数据源
+
+在「设置」中选择下载服务商并保存所需凭据，再到「数据」页下载。以下为 MiniPTrade 当前接入的能力，实际可下载范围取决于服务商和账号权限。
+
+### 依瓦 AI
 
 依瓦 AI（应用内称「伊瓦」）是量化投研工具。MiniPTrade 可通过依瓦的行情接口获取日线、复权因子和分钟行情，保存到选定的 DuckDB，供本地回测使用。[依瓦官网](https://myiwa.com/)
 
 **注册入口**　用微信扫描下方小程序码，按小程序提示完成注册。
 
 <img src="docs/assets/iwa-registration.jpg" alt="依瓦微信小程序注册入口" width="220">
+
+### Tushare
+
+支持 A 股日线和复权因子。注册后在个人中心获取 Token。
+[Tushare 邀请注册](https://tushare.pro/weborder/#/login?reg=344724)
+
+### FTShare
+
+支持指定沪深股票的日线和复权因子。注册并登录后，在个人中心获取 API Key。
+[FTShare 邀请注册](https://ftai.chat/invite?referral=LKWP8CYYW4&product_scope=ft_share)
+
+### QuantBuddy
+
+支持指定沪深股票的近期日线。注册后获取 API Key。
+[QuantBuddy 邀请注册](https://www.quantbuddy.cn/register?aff=Hnu5Qn7M)
+
+### BaoStock
+
+支持指定沪深股票的日线、复权因子，以及 5、15、30、60 分钟行情。客户端无需填写 API Key。
+[BaoStock 官网](https://www.baostock.com/)
 
 ## 示例策略
 
