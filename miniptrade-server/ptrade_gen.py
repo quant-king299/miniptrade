@@ -152,6 +152,200 @@ def trade(context, data):
 """
 
 
+# 聚宽转换使用独立提示词。
+FAITHFUL_RULES = """
+
+你是聚宽到恒生 PTrade 的策略迁移助手。只输出完整 Python 源码。
+1. 逻辑保真：买入条件、卖出条件、阈值、参数、周期、权重、变量名一律保持原样。禁止简化、合并、重构任何逻辑分支。原策略有几步就是几步。
+   聚宽持仓字段 closeable_amount 表示可卖数量，映射到 PTrade 的 enable_amount，禁止替换为总持仓 amount。
+   原策略未设置手续费或滑点时，转换稿也不要新增 set_commission 或 set_slippage。禁止凭空引入 Commission、FixedSlippage 等构造器。
+   历史行情使用 get_history(count=N, frequency="1d", field=["close"], security_list=证券代码)，数量优先，禁止沿用聚宽的证券代码优先参数顺序。
+2. 数据源语义等价：
+   - get_fundamentals 必须映射为语义对应的基本面字段（估值/成长/盈利），语义保持。
+   - 缺少等价数据、字段或指标时，保留原始语义说明，并在相关代码路径显式抛出 NotImplementedError。禁止用指数成分股 PE 中位数代替全市场 PE。
+   - 严禁用行情价格冒充估值/财务/宏观指标。
+3. get_factor_values：因子能用 get_history（技术类）或基本面字段（财务类）等价算出则写出计算；不能等价计算的，函数体保留结构并 raise NotImplementedError('PTrade无此因子: <原名>')。绝不许拿收盘价冒充因子。
+4. API 白名单（聚宽转换只允许以下 PTrade API，禁止编造 context.blotter 等）：
+   get_history get_price get_fundamentals get_stock_status get_stock_info get_stock_blocks get_index_stocks get_industry_stocks get_Ashares get_stock_name get_trading_day get_trade_days get_previous_date get_ipo_stocks
+   order order_target order_value order_target_value get_trades get_positions get_position
+   set_benchmark set_slippage set_commission set_universe run_daily
+   log g context.portfolio(.portfolio_value/.cash/.positions) context.current_dt context.previous_date
+   PTrade 没有的聚宽 API：run_weekly/run_monthly（转 run_daily 加交易日历判断，保持第 N 个交易日、负序号及节假日行为；无法等价时显式抛出 NotImplementedError）、set_order_cost(用 set_commission)、attribute_history(用 get_history)、get_current_data 聚宽版(移除或用快照)、send_message(移除)、record(移除)、set_option('use_real_price')(移除)。
+   - 国金 PTrade 不接受 run_daily 的 every_bar 时间值。通过 handle_data 保留逐 Bar 执行，并保留原有 handle_data 逻辑。不能确认目标平台支持相同调度时，显式标记未实现，禁止改成每日固定时点。
+5. import 与类：删除聚宽专属库（jqdata/jqlib/jqfactor/six）；talib/numpy/pandas/scipy/statsmodels/sklearn/math 等保留原 import 并保留对应调用；原策略的 class 定义原样保留。
+6. 期货/期权内容（buy_open/sell_close/合约代码 .XFUND/期权）不属于股票转换范围，遇到时输出 raise NotImplementedError('期货/期权策略不在此转换范围')。
+7. 输出前自检：initialize 里 run_daily 引用的函数必须都已定义；所有 g.xxx 使用前必须已赋值；函数引用名与定义名必须完全一致。
+"""
+
+
+_PTRADE_GLOBALS = set("""
+g log get_history get_price get_fundamentals get_stock_status get_stock_info
+get_stock_blocks get_index_stocks get_industry_stocks get_Ashares get_stock_name
+get_trading_day get_trade_days get_previous_date get_ipo_stocks get_trades
+get_positions get_position order order_target order_value order_target_value
+set_benchmark set_slippage set_commission set_universe run_daily
+get_snapshot get_orders get_order cancel_order
+""".split())
+
+
+def _daily_schedule(tree):
+    callbacks = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "run_daily"):
+            continue
+        args = node.args
+        if args and isinstance(args[0], ast.Name) and args[0].id == "context":
+            args = args[1:]
+        callback = next((kw.value for kw in node.keywords if kw.arg == "func"),
+                        args[0] if args else None)
+        clock = next((kw.value for kw in node.keywords if kw.arg == "time"),
+                     args[1] if len(args) > 1 else None)
+        if isinstance(callback, ast.Name) and isinstance(clock, ast.Constant) and isinstance(clock.value, str):
+            callbacks.setdefault(callback.id, set()).add(clock.value)
+    return callbacks
+
+
+def _check_faithfulness(code: str, source_code: str = "") -> list[str]:
+    """Check declarations and platform dependencies without executing a strategy."""
+    import builtins
+    import symtable
+
+    try:
+        tree = ast.parse(code)
+        symbols = symtable.symtable(code, "strategy.py", "exec")
+    except SyntaxError as exc:
+        return [f"语法错误：{exc}"]
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    warnings = []
+    if any("every_bar" in times for times in _daily_schedule(tree).values()):
+        warnings.append("国金 PTrade 不接受 run_daily(time='every_bar')，请通过 handle_data 保留逐 Bar 回调")
+    if "initialize" not in functions:
+        warnings.append("缺少模块级 initialize 回调")
+
+    defined = {symbol.get_name() for symbol in symbols.get_symbols()
+               if symbol.is_assigned() or symbol.is_imported() or symbol.is_namespace()}
+    allowed = defined | _PTRADE_GLOBALS | set(dir(builtins)) | {"__file__"}
+    scopes = [symbols]
+    unknown = set()
+    while scopes:
+        scope = scopes.pop()
+        scopes.extend(scope.get_children())
+        unknown.update(symbol.get_name() for symbol in scope.get_symbols()
+                       if symbol.is_global() and symbol.is_referenced()
+                       and symbol.get_name() not in allowed)
+    warnings.extend(f"未声明或未核验的全局名称：{name}" for name in sorted(unknown))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "mavg":
+            warnings.append("保留了聚宽 mavg 调用，请核对目标平台及均线窗口是否包含当前 Bar")
+        if isinstance(node, ast.Attribute) and node.attr == "blotter":
+            warnings.append("检测到 blotter 属性，请核对目标 PTrade 接口")
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            continue
+        if node.func.id == "get_history" and len(node.args) >= 2:
+            count, frequency = node.args[:2]
+            if (isinstance(count, ast.Constant) and isinstance(count.value, str)) or (
+                isinstance(frequency, ast.Constant) and not isinstance(frequency.value, str)
+            ):
+                warnings.append("get_history 参数顺序异常：应先传历史条数 count，再传周期 frequency")
+        if node.func.id == "NotImplementedError":
+            warnings.append("有未实现的策略逻辑")
+        if node.func.id == "run_daily":
+            callback = next((kw.value for kw in node.keywords if kw.arg == "func"),
+                            node.args[1] if len(node.args) > 1 else None)
+            if not isinstance(callback, ast.Name) or callback.id not in functions:
+                warnings.append("run_daily 回调无法确认为模块级函数")
+            else:
+                args = functions[callback.id].args
+                positional = args.posonlyargs + args.args
+                required = len(positional) - len(args.defaults)
+                if required > 1 or (not positional and args.vararg is None) or any(
+                    default is None for default in args.kw_defaults
+                ):
+                    warnings.append(f"run_daily 回调 {callback.id} 无法用单个 context 参数调用")
+    if any(line.lstrip().startswith(("# 数据源替换", "# 需人工核对")) for line in code.splitlines()):
+        warnings.append("策略包含数据源替换或需人工核对的改写")
+    try:
+        source_tree = ast.parse(source_code)
+    except SyntaxError:
+        source_tree = None
+    if source_tree is not None:
+        for call in ast.walk(source_tree):
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                    and call.func.id == "run_monthly" and call.args
+                    and isinstance(call.args[0], ast.Name)):
+                continue
+            name = call.args[0].id
+            callback = functions.get(name)
+            if callback is None:
+                continue
+            for node in ast.walk(callback):
+                if (isinstance(node, ast.Compare)
+                        and isinstance(node.left, ast.Attribute) and node.left.attr == "day"
+                        and isinstance(node.left.value, ast.Attribute) and node.left.value.attr == "current_dt"
+                        and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq)
+                        and isinstance(node.comparators[0], ast.Constant)
+                        and type(node.comparators[0].value) is int):
+                    warnings.append(f"月度回调 {name} 使用自然月日期，请核对第 N 个交易日的语义")
+                    break
+        source_uses_mavg = any(
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "mavg" for node in ast.walk(source_tree)
+        )
+        if source_uses_mavg:
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id == "get_history"):
+                    continue
+                if len(node.args) < 6 and not any(kw.arg == "include" for kw in node.keywords):
+                    warnings.append("原策略使用 mavg，转换稿的 get_history 未明确当前 Bar 纳入规则")
+                    break
+        source_schedule = _daily_schedule(source_tree)
+        target_schedule = _daily_schedule(tree)
+        for name, times in source_schedule.items():
+            target_times = target_schedule.get(name, set())
+            if "every_bar" in times and target_times and all(
+                re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", time) for time in target_times
+            ):
+                times_label = "、".join(sorted(target_times))
+                warnings.append(f"回调 {name} 从逐 Bar 执行改为固定时点 {times_label}")
+            elif times & {"open", "before_open", "after_close"} and target_times and all(
+                re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", time) for time in target_times
+            ):
+                times_label = "、".join(sorted(target_times))
+                warnings.append(f"回调 {name} 从交易会话事件改为固定时点 {times_label}，请核对实际触发时点")
+        uses_sellable = any(isinstance(node, ast.Attribute) and node.attr == "closeable_amount"
+                            for node in ast.walk(source_tree))
+        preserves_sellable = any(isinstance(node, ast.Attribute) and node.attr == "enable_amount"
+                                 for node in ast.walk(tree))
+        if uses_sellable and not preserves_sellable:
+            warnings.append("原策略检查可卖数量 closeable_amount，转换稿未保留 enable_amount，请核对清仓条件")
+        original_callbacks = {node.name: node for node in source_tree.body
+                              if isinstance(node, ast.FunctionDef)}
+        original_handler = original_callbacks.get("handle_data")
+        target_handler = functions.get("handle_data")
+        if original_handler and any(not isinstance(node, ast.Pass) for node in original_handler.body):
+            if target_handler is None or all(isinstance(node, ast.Pass) for node in target_handler.body):
+                warnings.append("原策略在 handle_data 执行，转换稿移除了该回调的行为，请核对执行时点")
+            if target_handler and original_handler.args.args and target_handler.args.args:
+                original_params = original_handler.args.args
+                target_params = target_handler.args.args
+                if len(original_params) >= 2 and len(target_params) >= 2:
+                    original_data, target_data = original_params[1].arg, target_params[1].arg
+                    reads_bar_price = any(
+                        isinstance(node, ast.Attribute) and node.attr in {"close", "price"}
+                        and isinstance(node.value, ast.Subscript)
+                        and isinstance(node.value.value, ast.Name) and node.value.value.id == original_data
+                        for node in ast.walk(original_handler)
+                    )
+                    reads_bar = any(isinstance(node, ast.Name) and node.id == target_data
+                                    for node in ast.walk(target_handler))
+                    if reads_bar_price and not reads_bar:
+                        warnings.append("原策略读取当前 Bar 价格，转换稿未读取 Bar 数据参数，请核对取价时点")
+    return list(dict.fromkeys(warnings))
+
+
 def _ptrade_purpose_suffix(purpose: str) -> str:
     if purpose == "editing":
         return "\n请基于我提供的现有代码做针对性修改，保留原有逻辑与关键配置，只改动需要调整的部分。"
@@ -212,7 +406,7 @@ def convert_joinquant_ptrade(source_code: str, engine: str = "model",
                              llm: Optional[DeepSeekClient] = None) -> dict:
     """聚宽源码 -> PTrade。
 
-    engine='model': 用模型改写（默认）。
+    engine='model': 用模型转换（默认，忠实规则见 FAITHFUL_RULES）。
     engine='easyxt_rules': 用内嵌离线规则转换器（converters/jq_to_ptrade_unified_v3）。
     返回 {code, warnings, engine}。转换失败抛 ValueError。
     """
@@ -220,22 +414,88 @@ def convert_joinquant_ptrade(source_code: str, engine: str = "model",
         return _convert_via_easyxt(source_code)
     # 模型转换
     user = (
-        "将以下聚宽(JoinQuant)策略转换为恒生 PTrade 策略。保留原策略行为。\n"
-        "注意：聚宽 attribute_history -> PTrade get_history（count 是数量，返回 DataFrame 日期索引）；"
-        "order/order_value -> PTrade order_value/order_target/order_shares；"
-        "证券代码后缀 .XSHE->.SZ、.XSHG->.SH；context.portfolio 语义保留。\n"
+        "将以下聚宽(JoinQuant)策略转换为恒生 PTrade 策略。忠实保持原策略逻辑与数据语义，"
+        "遵守忠实转换铁律。\n"
         f"附加要求：{prompt or '保留原策略行为'}\n\n{source_code}"
     )
     llm = llm or DeepSeekClient()
-    messages = [{"role": "system", "content": PTRADE_SYSTEM},
+    messages = [{"role": "system", "content": FAITHFUL_RULES},
                 {"role": "user", "content": user}]
-    if on_delta:
-        raw = llm.stream_chat(messages, on_delta, max_tokens=4000)
-    else:
-        raw = llm.chat(messages, max_tokens=4000)
-    code = extract_code(raw)
-    warnings = _check_code(code)
+    for attempt in range(2):
+        if on_delta and not attempt:
+            raw = llm.stream_chat(messages, on_delta, max_tokens=8192)
+        else:
+            raw = llm.chat(messages, max_tokens=8192)
+        code = re.sub(r"""(\[['"]close['"]\])\[(-\d+)\]""",
+                      r"\1.iloc[\2]", extract_code(raw))
+        code = re.sub(r"""(['"])([0-9]{6})\.(XSHG|XSHE|SH)\1""",
+                      lambda m: m[1] + m[2] + (".SZ" if m[3] == "XSHE" else ".SS") + m[1],
+                      code)
+        warnings = _check_code(code) + _check_faithfulness(code, source_code)
+        if not warnings or attempt:
+            break
+        messages.extend([
+            {"role": "assistant", "content": raw},
+            {"role": "user", "content": "修复以下转换检查问题，保持原始策略逻辑，只返回完整 Python 源码：\n"
+             + "\n".join(warnings)},
+        ])
+        if on_delta:
+            status = getattr(on_delta, "status", None)
+            if status:
+                status("转换稿触发检查，正在修正")
     return {"code": code, "warnings": warnings, "engine": "model"}
+
+
+def _migrate_every_bar(code: str) -> str:
+    """Move unconditional, module-level callbacks into handle_data."""
+    tree = ast.parse(code)
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    init = functions.get("initialize")
+    if init is None:
+        return code
+    handler = functions.get("handle_data")
+    if handler and (handler.args.posonlyargs or len(handler.args.args) != 2):
+        return code
+    callbacks = []
+    registrations = []
+    for statement in init.body:
+        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+            continue
+        call = statement.value
+        if not (isinstance(call.func, ast.Name) and call.func.id == "run_daily"
+                and len(call.args) == 2 and isinstance(call.args[0], ast.Name)
+                and call.args[0].id == "context" and isinstance(call.args[1], ast.Name)
+                and len(call.keywords) == 1 and call.keywords[0].arg == "time"
+                and isinstance(call.keywords[0].value, ast.Constant)
+                and call.keywords[0].value.value == "every_bar"):
+            continue
+        name = call.args[1].id
+        fn = functions.get(name)
+        if fn is None or len(fn.args.args) != 1 or fn.args.posonlyargs or fn.args.kwonlyargs:
+            continue
+        if statement.col_offset != 4 or statement.lineno == init.lineno:
+            continue
+        registrations.append(statement)
+        callbacks.append(name)
+    if not callbacks:
+        return code
+    lines = code.splitlines()
+    for statement in reversed(registrations):
+        lines[statement.lineno - 1:statement.end_lineno] = ["    pass"] + [""] * (
+            statement.end_lineno - statement.lineno)
+    if handler:
+        first = handler.body[0]
+        if first.lineno == handler.lineno or first.col_offset != 4:
+            return code
+        offset = first.lineno - 1
+        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
+            offset = first.end_lineno
+        context_name = handler.args.args[0].arg
+        lines[offset:offset] = [f"    {name}({context_name})" for name in callbacks]
+    else:
+        lines.extend(["", "def handle_data(context, data):",
+                      *[f"    {name}(context)" for name in callbacks]])
+    return "\n".join(lines) + "\n"
 
 
 def _convert_via_easyxt(source_code: str) -> dict:
@@ -254,15 +514,33 @@ def _convert_via_easyxt(source_code: str) -> dict:
         )
     except ImportError as exc:
         raise ValueError(f"无法导入聚宽转换器: {exc}") from exc
+    # The offline rules have no equivalent for these JoinQuant data APIs.
+    unsupported = set()
+    for node in ast.walk(ast.parse(source_code)):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id in {"finance", "macro", "jqfactor"}:
+                unsupported.add(f"{node.value.id}.{node.attr}")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "get_factor_values":
+            unsupported.add(node.func.id)
+    if unsupported:
+        names = "、".join(sorted(unsupported))
+        raise ValueError(f"内置转换器缺少等价数据接口：{names}。请先提供等价数据实现再转换。")
+    for node in ast.walk(ast.parse(source_code)):
+        if not isinstance(node, ast.Call):
+            continue
+        name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        if name in {"run_weekly", "run_monthly"}:
+            raise ValueError(f"内置转换器尚未实现 {name} 的交易日历语义，请先迁移调度")
     engine = JQToPtradeUnifiedConverter(verbose=False, convert_security_codes=True)
     result = engine.convert(source_code, strategy_type=StrategyType.BACKTEST)
     code = result if isinstance(result, str) else result.get("code", str(result))
+    code = _migrate_every_bar(code)
     # 校验输出
     try:
         compile(code, "strategy.py", "exec", dont_inherit=True)
     except SyntaxError as exc:
         raise ValueError(f"转换输出语法错误: {exc}") from exc
-    warnings = _check_code(code)
+    warnings = _check_code(code) + _check_faithfulness(code, source_code)
     return {"code": code, "warnings": warnings, "engine": "easyxt_rules"}
 
 

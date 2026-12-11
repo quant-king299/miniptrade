@@ -246,6 +246,7 @@ class BacktestEngine:
 
             # 收集当天应触发的任务 (含 daily/weekly/monthly/interval 调度)
             tasks = []
+            bar_callbacks = []
             # 判断当天是否为周期首交易日
             is_week_first = (i == 0 or trading_days[i-1].isocalendar()[1] != day.isocalendar()[1])
             is_month_first = (i == 0 or trading_days[i-1].month != day.month)
@@ -254,7 +255,10 @@ class BacktestEngine:
 
             for period, trigger, when, fn in api_ns.get('_scheduled_tasks', []):
                 should_run = False
-                if period == 'daily':
+                if period == 'every_bar' and is_minute:
+                    bar_callbacks.append(fn)
+                    continue
+                if period in ('daily', 'every_bar'):
                     should_run = True
                 elif period == 'weekly':
                     if trigger is None:
@@ -284,14 +288,15 @@ class BacktestEngine:
                         _call_sched(callback, context, data_proxy)
                     except Exception as e:
                         print(f"[{context.current_dt}] {event} 异常: {e}\n" + "".join(traceback.format_exception(type(e), e, e.__traceback__)))
-                # 遍历分钟 bar 调 handle_data
-                if hd_fn:
-                    for bar_ts in minute_bars:
-                        context.current_dt = bar_ts
+                callbacks = bar_callbacks + ([hd_fn] if hd_fn else [])
+                for bar_ts in minute_bars:
+                    context.current_dt = bar_ts
+                    for callback in callbacks:
                         try:
-                            hd_fn(context, data_proxy)
+                            _call_sched(callback, context, data_proxy)
                         except Exception as e:
-                            print(f"[{context.current_dt}] handle_data 异常: {e}\n" + "".join(traceback.format_exception(type(e), e, e.__traceback__)))
+                            print(f"[{context.current_dt}] 分钟回调异常: {e}\n" + "".join(
+                                traceback.format_exception(type(e), e, e.__traceback__)))
                 context.current_dt = day.replace(hour=15)
             else:
                 if hd_fn:

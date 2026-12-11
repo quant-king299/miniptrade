@@ -2439,8 +2439,12 @@ async function streamJson(path, body, onDelta, {signal, onStatus} = {}) {
 
 function showWarnings(elId, warnings) {
   const el = document.getElementById(elId);
-  if (!warnings || !warnings.length) { el.innerHTML = ''; return; }
-  el.innerHTML = warnings.map(w => `<div style="color:#e5c07b;font-size:11px;margin:4px 0">⚠ ${w}</div>`).join('');
+  el.replaceChildren();
+  for (const warning of warnings || []) {
+    const item = document.createElement('div');
+    item.textContent = '⚠ ' + warning;
+    el.appendChild(item);
+  }
 }
 
 let aiMode = 'generation';
@@ -2580,7 +2584,7 @@ async function jqConvert() {
     showWarnings('jqWarnings', result.warnings);
     document.getElementById('jqUseBtn').disabled = false;
     document.getElementById('jqSaveBtn').disabled = false;
-    st.textContent = '转换完成 ✓';
+    st.textContent = result.warnings?.length ? '转换稿需人工核对' : '已生成转换稿，请核对回测行为';
   } catch(e) {
     st.textContent = '失败: ' + e.message;
     showWarnings('jqWarnings', [e.message]);

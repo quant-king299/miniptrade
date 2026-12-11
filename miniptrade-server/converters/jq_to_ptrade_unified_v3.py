@@ -100,7 +100,6 @@ class JQToPtradeUnifiedConverter:
         self.api_mapping = {
             'get_price': 'get_price',
             'get_history': 'get_history',
-            'attribute_history': 'get_price',
             'get_bars': 'get_history',
             'history': 'get_history',  # 聚宽的history()函数
             'get_current_data': 'get_snapshot',
@@ -294,6 +293,14 @@ class JQToPtradeUnifiedConverter:
             if re.search(rf'{api_name}\s*\(', result):
                 result = handler(result, strategy_type)
 
+        # JoinQuant's count is positional argument two, not a PTrade start date.
+        result = re.sub(
+            r"""\battribute_history\(\s*(\w+)\s*,\s*(\w+)\s*,\s*(['"]1d['"])\s*,\s*(\[['"]close['"]\])\s*\)""",
+            r"get_history(\2, \3, \4, \1)",
+            result,
+        )
+        result = re.sub(r"""(\[['"]close['"]\])\[(-\d+)\]""", r"\1.iloc[\2]", result)
+
         # 3. 常规API映射
         for jq_api, ptrade_api in self.api_mapping.items():
             if jq_api in ['run_daily', 'run_weekly', 'run_monthly']:
@@ -368,12 +375,6 @@ class JQToPtradeUnifiedConverter:
 
         # 24. v5.2: close_position(position) → close_position(stock)
         result = self._convert_close_position(result)
-
-        # 25. v5.3: time='every_bar' → 多时段run_daily
-        result = self._convert_every_bar(result)
-
-        # 25.1 PTrade 定时任务线程数有限；任务过多时改由 handle_data/after_trading_end 统一调度
-        result = self._consolidate_run_daily_schedules(result)
 
         # 26. v5.3: 持仓属性映射 (total_amount→amount, closeable_amount→enable_amount, avg_cost→cost_basis, price→last_sale_price)
         result = self._convert_position_attrs(result)
@@ -988,33 +989,12 @@ def get_current_data_compat(security_list=None):
                 )
                 break
 
-        # 处理run_monthly - 转换为run_daily
-        def replace_run_monthly(match):
-            func_name = match.group(1).strip() if match.group(1) else ""
-            monthday = match.group(2) if match.group(2) else "1"
-            time_str = match.group(3).strip() if match.group(3) else "'09:30'"
-
-            if time_str and re.fullmatch(r'\d{1,2}:\d{2}', time_str):
-                time_str = f"'{time_str}'"
-
-            if func_name:
-                monthly_functions.append({'name': func_name, 'day': monthday})
-            return f'run_daily(context, {func_name}, time={time_str})'
-
-        run_monthly_patterns = [
-            # 关键字参数: run_monthly(func, monthday=1, time='9:30')
-            r'run_monthly\s*\(\s*([^,\s]+)\s*(?:,\s*monthday\s*=\s*(\d+))?(?:,\s*time\s*=\s*([^,\)]+))?(?:,\s*reference_security\s*=\s*[^)]+)?\s*\)',
-            # 位置参数: run_monthly(func, 1, '9:30')
-            r"run_monthly\s*\(\s*([^,\s]+)\s*(?:,\s*(\d+)\s*)?(?:,\s*(['\"][^'\"]*['\"]|[^\)]+?))?\s*\)",
-        ]
-
-        for pattern in run_monthly_patterns:
-            if re.search(pattern, code):
-                code = re.sub(pattern, replace_run_monthly, code)
-                self.conversion_report['changes'].append(
-                    "run_monthly → run_daily (需要在函数内检查day of month)"
-                )
-                break
+        # The target calendar and callback time must be verified before enabling monthly orders.
+        code = re.sub(
+            r"(?m)^([ \t]*)run_monthly\s*\([^\n]*\)\s*(?:#[^\n]*)?$",
+            r"\1raise NotImplementedError('请按目标市场交易日历迁移聚宽月度回调')",
+            code,
+        )
 
         # 处理run_daily - 添加context参数
         def replace_run_daily(match):
@@ -1803,38 +1783,6 @@ def _get_market_cap_ts(stock_list, date_str):
     # v5.3 新增方法
     # ============================================================
 
-    def _convert_every_bar(self, code: str) -> str:
-        """v5.3: time='every_bar' → 多时段run_daily（PTrade不支持every_bar）"""
-        if "'every_bar'" not in code and '"every_bar"' not in code:
-            return code
-
-        times = (
-            "'09:40','10:10','10:40','11:10',"
-            "'13:10','13:40','14:10','14:40'"
-        )
-
-        def _replace_every_bar(match):
-            func_name = match.group(1).strip()
-            func_name = func_name.replace('context,', '').replace('context', '').strip()
-            indent = match.group(0)[:len(match.group(0)) - len(match.group(0).lstrip())] if match.group(0).startswith(' ') else '    '
-            lines = [f'{indent}# PTrade不支持time=every_bar，改为多时段高频执行']
-            lines.append(f'{indent}for _time in [{times}]:')
-            lines.append(f'{indent}    run_daily(context, {func_name}, time=_time)')
-            return '\n'.join(lines)
-
-        # 匹配 run_daily(context, func, time='every_bar') 或 run_daily(func, time='every_bar')
-        patterns = [
-            r"run_daily\s*\(\s*context\s*,\s*(\w+)\s*,\s*time\s*=\s*['\"]every_bar['\"]\s*\)",
-            r"run_daily\s*\(\s*(\w+)\s*,\s*time\s*=\s*['\"]every_bar['\"]\s*\)",
-        ]
-        for pat in patterns:
-            if re.search(pat, code):
-                code = re.sub(pat, _replace_every_bar, code)
-                self.conversion_report['changes'].append("time='every_bar' → 多时段run_daily")
-                break
-
-        return code
-
     def _consolidate_run_daily_schedules(self, code: str) -> str:
         """PTrade 定时任务超过 5 个时，改为单一框架回调分发。
 
@@ -1937,7 +1885,7 @@ def __ptrade_dispatch(context, after_close=False):
 
         def _replace_record(match):
             args = match.group(1)
-            return f'log.info({args})'
+            return f'log.info(dict({args}))'
 
         code = re.sub(r'\brecord\s*\(([^)]+)\)', _replace_record, code)
         self.conversion_report['changes'].append('record() → log.info()')

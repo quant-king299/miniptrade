@@ -712,7 +712,8 @@ def create_api_namespace(
         time = kwargs.get('time', a[1] if len(a) > 1 else '09:30')
         if not callable(func):
             raise TypeError("run_daily expects a callable")
-        _scheduled_tasks.append(('daily', None, _parse_time(time), func))
+        period = 'every_bar' if time == 'every_bar' else 'daily'
+        _scheduled_tasks.append((period, None, _parse_time(time), func))
 
     def run_weekly(*args, **kwargs):
         a = _normalize_sched_args(args, ('func', 'weekday', 'time'), 'run_weekly')
