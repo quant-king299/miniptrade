@@ -940,7 +940,7 @@
 
 
 <div class="statusbar">
-  <span>● MiniPTrade 本地回测引擎</span>
+  <span>● MiniPTrade 本地回测引擎 <span id="desktopVersion"></span></span>
   <span class="sep">|</span>
   <span id="engineInfo">引擎: miniptrade</span>
   <span class="right">
@@ -952,6 +952,8 @@
 
 <script>
 const API = '';
+const desktopVersion = new URLSearchParams(location.search).get('desktopVersion');
+if (desktopVersion) document.getElementById('desktopVersion').textContent = 'v' + desktopVersion;
 let chart = null;
 let compareChart = null;
 let currentResult = null;

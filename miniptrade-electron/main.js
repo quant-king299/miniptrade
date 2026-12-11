@@ -105,12 +105,14 @@ function killServer() {
 
 // ---------- 窗口 ----------
 function createWindow() {
+  const version = app.getVersion();
+  const title = 'MiniPTrade 本地回测客户端 · v' + version;
   mainWindow = new BrowserWindow({
     icon: path.join(__dirname, 'icon.png'),
     width: 1400,
     height: 900,
     show: false,
-    title: 'MiniPTrade 本地回测客户端',
+    title,
     autoHideMenuBar: true,
     webPreferences: {
       nodeIntegration: false,
@@ -139,7 +141,8 @@ function createWindow() {
   mainWindow.webContents.on('will-redirect', guardNavigation);
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   // 打开后端 HTTP 页面(前端已用相对路径 /api 连后端)
-  mainWindow.loadURL(APP_ORIGIN + '/');
+  mainWindow.on('page-title-updated', event => event.preventDefault());
+  mainWindow.loadURL(APP_ORIGIN + '/?desktopVersion=' + encodeURIComponent(version));
   return mainWindow;
 }
 
