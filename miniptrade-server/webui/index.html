@@ -1668,6 +1668,9 @@ function renderResult(d) {
   const context = document.getElementById('resultContext');
   const range = d.start_date && d.end_date ? d.start_date + ' 至 ' + d.end_date : '';
   context.textContent = [d.strategy, range, d.frequency, d.market_source].filter(Boolean).join(' · ');
+  if (d.benchmark_code && d.metrics?.benchmark_return == null) {
+    context.textContent += ' · 基准 ' + d.benchmark_code + ' 行情不足';
+  }
   context.classList.toggle('hidden', !context.textContent);
   const m = d.metrics || {};
   const fmt = (v, dg=2) => v==null||v===undefined ? '-' : Number(v).toFixed(dg);
@@ -1864,32 +1867,29 @@ function renderPTradeCharts(d) {
     tooltip:{trigger:'axis', axisPointer:{type:'cross'}},
     axisPointer:{link:[{xAxisIndex:'all'}]},
     toolbox:{right:10, feature:{dataZoom:{yAxisIndex:'none'}}},
-    grid:Array.from({length:5},(_,i)=>({left:56,right:56,top:10+i*55,height:80})),
-    // xAxis/yAxis 数量必须等于 grid 数量(5个, gridIndex 0-4), 不能按 dates 条数生成
-    xAxis: Array.from({length:5},(_,i) => ({
+    grid:[{top:32,height:140},{top:188,height:84},{top:288,height:84},{top:388,height:92}]
+      .map(grid => ({...grid,left:68,right:24})),
+    xAxis: Array.from({length:4},(_,i) => ({
       type:'category', gridIndex:i, data:dates,
-      axisLabel:{color:cv('--text-dim'), fontSize:10, show:i===4},
+      axisLabel:{color:cv('--text-dim'), fontSize:10, show:i===3},
       axisTick:{show:false}, axisLine:{lineStyle:{color:cv('--border-light')}},
     })),
     yAxis:[
       {type:'value', gridIndex:0, scale:true, axisLabel:{color:cv('--text-dim'), formatter:'{value}%'}, splitLine:{lineStyle:{color:cv('--border')}}},
-      {type:'value', gridIndex:1, scale:true, axisLabel:{color:cv('--text-dim'), formatter:'{value}%'}, splitLine:{show:false}},
       {type:'value', gridIndex:2, axisLabel:{color:cv('--text-dim'), fontSize:10}, splitLine:{show:false}},
       {type:'value', gridIndex:3, axisLabel:{color:cv('--text-dim'), fontSize:10}, splitLine:{show:false}},
-      {type:'value', gridIndex:4, axisLabel:{color:cv('--text-dim'), fontSize:10}, splitLine:{show:false}},
     ],
-    dataZoom:[{type:'inside', xAxisIndex:[0,1,2,3,4]}],
+    dataZoom:[{type:'inside', xAxisIndex:[0,1,2,3]}],
     series:[
       { name:'策略收益', type:'line', xAxisIndex:0, yAxisIndex:0, data:stratPct, showSymbol:false, smooth:true,
         lineStyle:{width:1.6, color:cv('--up')}, areaStyle:{color:hexToRgba(cv('--up'),.08)},
       },
       { name:'基准收益', type:'line', xAxisIndex:0, yAxisIndex:0, data:benchPct, showSymbol:false, smooth:true, lineStyle:{width:1.2, color:cv('--gold')} },
-      { name:'基准', type:'line', xAxisIndex:1, yAxisIndex:1, data:benchPct, showSymbol:false, smooth:true, lineStyle:{width:1.2, color:cv('--up')} },
-      { name:'每日盈亏', type:'bar', xAxisIndex:2, yAxisIndex:2, data:dayPnl,
+      { name:'每日盈亏', type:'bar', xAxisIndex:1, yAxisIndex:1, data:dayPnl,
         itemStyle:{ color:p=>p.value>=0?cv('--up'):cv('--down') } },
-      { name:'单日买入', type:'bar', xAxisIndex:3, yAxisIndex:3, data:buyAmt, barWidth:'45%', itemStyle:{color:cv('--up')}, stack:'bs' },
-      { name:'单日卖出', type:'bar', xAxisIndex:3, yAxisIndex:3, data:sellAmt, barWidth:'45%', itemStyle:{color:cv('--down')}, stack:'bs' },
-      { name:'持仓市值', type:'bar', xAxisIndex:4, yAxisIndex:4, data:mv, itemStyle:{color:cv('--accent')} },
+      { name:'单日买入', type:'bar', xAxisIndex:2, yAxisIndex:2, data:buyAmt, barWidth:'45%', itemStyle:{color:cv('--up')}, stack:'bs' },
+      { name:'单日卖出', type:'bar', xAxisIndex:2, yAxisIndex:2, data:sellAmt, barWidth:'45%', itemStyle:{color:cv('--down')}, stack:'bs' },
+      { name:'持仓市值', type:'bar', xAxisIndex:3, yAxisIndex:3, data:mv, itemStyle:{color:cv('--accent')} },
     ],
   }, true);
   // 容器尺寸可能在隐藏tab/布局变化时变化, 下一帧强制 resize 保证铺满

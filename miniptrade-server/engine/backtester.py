@@ -395,6 +395,7 @@ class BacktestEngine:
                     for t in trades
                 ],
                 'daily_details': daily_details,
+                'benchmark_code': self.benchmark,
                 'benchmark_series': benchmark_series,
                 'report_text': report,
             }

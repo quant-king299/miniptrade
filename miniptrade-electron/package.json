@@ -1,6 +1,6 @@
 {
   "name": "miniptrade-electron",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "MiniPTrade 本地回测客户端 (Electron 外壳)",
   "main": "main.js",
   "scripts": {
